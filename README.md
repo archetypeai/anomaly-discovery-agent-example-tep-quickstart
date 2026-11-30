@@ -121,16 +121,28 @@ Each simulation run is independent (its own noise and disturbance seeds), so the
 ```sh
 git clone https://github.com/archetypeai/anomaly-discovery-agent-example-tep-quickstart.git   # needs Git LFS
 cd anomaly-discovery-agent-example-tep-quickstart
-python3 -m venv .venv
+./setup.sh
 source .venv/bin/activate          # every later command assumes this
-pip install -r requirements.txt    # numpy, pandas, pyreadr
-cp .env.example .env               # then set ATAI_API_KEY (needed from Stage 4 on)
 ```
+
+`setup.sh` fetches the data (Git LFS), creates `.venv`, installs `requirements.txt`
+(numpy, pandas) and writes `.env` with `ATAI_API_KEY`, from your environment or a hidden
+prompt (the key is needed from Stage 4 on, and is never printed). It then checks the key
+before any long job does: it asks production and the free trial which one accepts it and
+sets `ATAI_API_ENDPOINT` to that one, so a free-trial key works without choosing the
+endpoint by hand. Safe to rerun, and rerunning it is the quick way to check a key and
+endpoint: it ends with `ready`, or says the key was rejected by both.
+
+**Python 3.10 or newer** is needed (last tested on 3.12). macOS's built-in `python3` is
+3.9, which is too old: install a newer one first (`brew install python`). `setup.sh` uses
+the newest Python it finds and says so if there is none.
 
 - **The API key** can have any role: no stage needs an org admin. Your platform
   deployment must serve the lifecycle APIs; `curl -s -o /dev/null -w '%{http_code}\n'
   "${ATAI_API_ENDPOINT%/api}/api/agents/sessions?limit=1" -H "Authorization: Bearer
   $ATAI_API_KEY"` should print `200`.
+- **Another deployment** (not production or the free trial): set `ATAI_API_ENDPOINT`
+  in your shell before `./setup.sh`; it is tried first and kept if it accepts the key.
 - **A variable already set in your shell wins over `.env`,** in the Python stages
   and in `app-serving/`. If your shell profile exports `ATAI_API_KEY` or
   `ATAI_API_ENDPOINT` for another deployment, unset them for this repo
@@ -200,8 +212,13 @@ its copy of `ad`. Every script runs from the repo root and is safe to rerun.
 ### Stage 0: download
 
 ```sh
+pip install -r requirements-download.txt   # pyreadr: only this stage needs it
 python3 prep/download.py          # 1.4 GB from Harvard Dataverse, MD5-checked → data/raw/ (5.7 GB of CSV)
 ```
+
+`pyreadr` is kept out of `requirements.txt` because the [shortcuts](#shortcuts-skip-the-download)
+never use it, and where it has no prebuilt wheel its build failure would stop numpy and
+pandas from installing too.
 
 Four files, by their Dataverse file id, each checked against the MD5 the dataset
 publishes, then converted from R's `.RData` to CSV. The release can only be
@@ -373,7 +390,11 @@ python3 fit/deliver.py
 
 **Expect:** `package pkg_… on ad-tep-qs-otr_…`, `batch deployment dpl_…`, five `session ses_…` lines, five
 `verified: output covers the full input (100.0%)`, then `5 outputs in
-eval_out/delivery`. **Writes:** `eval_out/delivery/ad-output-*.csv` and
+eval_out/delivery`. `sampling-rate variance` warnings in a run's log (about 5 windows
+per run boundary) are expected: each file joins its runs with a one-day gap, and the
+platform marks any window across a gap invalid on purpose. Don't raise
+`sample_rate_interval_tolerance` to silence them: the platform would then score windows
+that span two separate runs. **Writes:** `eval_out/delivery/ad-output-*.csv` and
 `fit/out/deliver_state.json`.
 
 **On the free trial** it runs 3 files at a time (`--parallel 3`,
@@ -688,7 +709,8 @@ differs in your data or setup, and the expected outputs above show at which stag
 
 | path | what it is |
 |---|---|
-| `prep/download.py` | Stage 0: the Dataverse download, MD5-checked, and RData → CSV |
+| `setup.sh`, `requirements.txt`, `.env.example` | setup: the data, a Python 3.10+ environment, the key and endpoint check |
+| `prep/download.py`, `requirements-download.txt` | Stage 0: the Dataverse download, MD5-checked, and RData → CSV |
 | `prep/run_preflight.py`, `prep/preflight_tep.py`, `prep/preflight_static.py` | Stages 1a and 1c |
 | `prep/prepare_tep.py`, `prep/prepare_full_eval.py` | Stage 1b: library, validation and test files; the delivery files |
 | `prep/build_roles.py`, `prep/preflight_roles.py` | Stages 2 and 3 |
