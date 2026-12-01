@@ -10,7 +10,8 @@
 #
 # Exit status: 0 ready, 2 set up but the API key is missing (Stages 0-3 still work),
 # 3 the key was rejected by every deployment (it is removed from .env, so the next run
-# in a terminal asks for one again).
+# in a terminal asks for one again), 4 your shell sets ATAI_API_KEY or ATAI_API_ENDPOINT
+# to a different value than .env (the shell's would win; it says what to unset).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -160,4 +161,22 @@ if [ "$status" = 2 ]; then
     exit 2
 fi
 [ "$status" = 0 ] || exit "$status"
+
+# The Python stages and app-serving/ read .env only for variables the shell has not set,
+# so a shell value that differs from .env would still be used. Name it, never print it.
+stale=""
+for name in ATAI_API_KEY ATAI_API_ENDPOINT; do
+    shell_value="${!name:-}"
+    if [ -n "$shell_value" ] && [ "$shell_value" != "$(sed -n "s/^$name=//p" .env | head -1)" ]; then
+        stale="$stale $name"
+    fi
+done
+if [ -n "$stale" ]; then
+    say ""
+    say "Your shell sets$stale to a different value than .env, and the shell's value wins."
+    say "Run this, then the stages will use .env:"
+    say "  unset$stale"
+    say "(and remove it from your shell profile if it is exported there)"
+    exit 4
+fi
 say "ready: source .venv/bin/activate"

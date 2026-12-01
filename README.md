@@ -146,7 +146,9 @@ the newest Python it finds and says so if there is none.
 - **A variable already set in your shell wins over `.env`,** in the Python stages
   and in `app-serving/`. If your shell profile exports `ATAI_API_KEY` or
   `ATAI_API_ENDPOINT` for another deployment, unset them for this repo
-  (`env -u ATAI_API_KEY -u ATAI_API_ENDPOINT python3 …`).
+  (`env -u ATAI_API_KEY -u ATAI_API_ENDPOINT python3 …`). `./setup.sh` checks this: when
+  your shell sets either one to a different value than `.env`, it names the variable to
+  unset instead of saying `ready`.
 - **The project** is created by Stage 4 the first time, named `AD TEP quickstart`
   (`PROJECT` in `fit/atai.py`), or reused if you already have one of that name.
   Its id and its copy of `ad` are kept in `fit/out/project_state.json`. The one
