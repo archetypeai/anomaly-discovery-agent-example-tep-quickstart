@@ -11,7 +11,8 @@
 # Exit status: 0 ready, 2 set up but the API key is missing (Stages 0-3 still work),
 # 3 the key was rejected by every deployment (it is removed from .env, so the next run
 # in a terminal asks for one again), 4 your shell sets ATAI_API_KEY or ATAI_API_ENDPOINT
-# to a different value than .env (the shell's would win; it says what to unset).
+# to a different value than .env (the shell's would win; it says what to unset), 5 set up
+# but no deployment answered, so the key is not confirmed (rerun ./setup.sh to check it).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -45,8 +46,8 @@ if [ ! -x .venv/bin/python ]; then
     fi
     say "creating .venv with $py"
     "$py" -m venv .venv
+    .venv/bin/python -m pip install -q --disable-pip-version-check --upgrade pip
 fi
-.venv/bin/python -m pip install -q --disable-pip-version-check --upgrade pip
 .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt
 say "python: .venv ready ($(.venv/bin/python --version))"
 
@@ -129,7 +130,7 @@ if good is None:
     if unchecked:
         print(f"env: the key could not be checked ({'; '.join(unchecked)}), so it is NOT confirmed; "
               f"keeping ATAI_API_ENDPOINT={endpoint}")
-        sys.exit(0)
+        sys.exit(5)
     # Drop the rejected key, so the next run in a terminal asks for one instead of reusing it.
     put("ATAI_API_KEY", "")
     open(".env", "w").write(env)
@@ -160,7 +161,7 @@ if [ "$status" = 2 ]; then
     say "and type the key at the hidden prompt (production or free trial: the endpoint is found for you)."
     exit 2
 fi
-[ "$status" = 0 ] || exit "$status"
+[ "$status" = 0 ] || [ "$status" = 5 ] || exit "$status"
 
 # The Python stages and app-serving/ read .env only for variables the shell has not set,
 # so a shell value that differs from .env would still be used. Name it, never print it.
@@ -178,5 +179,9 @@ if [ -n "$stale" ]; then
     say "  unset$stale"
     say "(and remove it from your shell profile if it is exported there)"
     exit 4
+fi
+if [ "$status" = 5 ]; then
+    say "set up, but the key is not confirmed: rerun ./setup.sh once the platform answers"
+    exit 5
 fi
 say "ready: source .venv/bin/activate"
