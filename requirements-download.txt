@@ -1,0 +1,4 @@
+# Stage 0 only (prep/download.py reads the raw .RData files with it). Not needed when you
+# start from the prepared files in Git LFS, so ./setup.sh does not install it:
+#     pip install -r requirements-download.txt
+pyreadr>=0.5,<1
