@@ -83,10 +83,19 @@ def put(name, value):
         if re.search(rf"^{name}=", env, flags=re.M) else env.rstrip("\n") + f"\n{line}\n"
 
 
-for name, given in (("ATAI_API_KEY", os.environ["ATAI_SETUP_KEY"]),
+def clean(key):
+    """The key without what a hidden prompt can pick up around it: arrow-key and
+    paste escape sequences, spaces, a stray newline. Those make every request a 400."""
+    key = re.sub(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|O[@-~])", "", key)
+    return "".join(c for c in key if 32 < ord(c) < 127)
+
+
+for name, given in (("ATAI_API_KEY", clean(os.environ["ATAI_SETUP_KEY"])),
                     ("ATAI_API_ENDPOINT", os.environ["ATAI_SETUP_ENDPOINT"])):
     if given:
         put(name, given)
+if clean(get("ATAI_API_KEY")) != get("ATAI_API_KEY"):   # a key an earlier run stored uncleaned
+    put("ATAI_API_KEY", clean(get("ATAI_API_KEY")))
 open(".env", "w").write(env)
 
 key, endpoint = get("ATAI_API_KEY"), get("ATAI_API_ENDPOINT").rstrip("/")
@@ -94,25 +103,31 @@ if not key or key == "sk_your_key_here":
     sys.exit(2)
 
 
+def label(url):
+    return next((n for n, u in DEPLOYMENTS.items() if u == url), url)
+
+
 def accepts(base):
-    """True/False for the key on this endpoint; None when it can't be reached."""
+    """True/False for the key on this endpoint; a short reason when it can't be checked."""
     api = re.sub(r"/api$", "", base) + "/api"
     req = urllib.request.Request(f"{api}/agents/blueprints/ad", headers={"Authorization": f"Bearer {key}"})
     try:
         with urllib.request.urlopen(req, timeout=20):
             return True
     except urllib.error.HTTPError as e:
-        return False if e.code in (401, 403) else None
-    except Exception:
-        return None
+        return False if e.code in (401, 403) else f"HTTP {e.code}"
+    except Exception as e:
+        return f"no answer ({type(e).__name__})"
 
 
 candidates = [endpoint] + [u for u in DEPLOYMENTS.values() if u.rstrip("/") != endpoint]
 results = {u: accepts(u) for u in candidates}
-good = next((u for u in candidates if results[u]), None)
+good = next((u for u in candidates if results[u] is True), None)
 if good is None:
-    if any(r is None for r in results.values()):
-        print(f"env: could not reach the API to check the key; keeping ATAI_API_ENDPOINT={endpoint}")
+    unchecked = [f"{label(u)}: {r}" for u, r in results.items() if r is not False]
+    if unchecked:
+        print(f"env: the key could not be checked ({'; '.join(unchecked)}), so it is NOT confirmed; "
+              f"keeping ATAI_API_ENDPOINT={endpoint}")
         sys.exit(0)
     # Drop the rejected key, so the next run in a terminal asks for one instead of reusing it.
     put("ATAI_API_KEY", "")
@@ -123,8 +138,7 @@ if good is None:
 if good != endpoint:
     put("ATAI_API_ENDPOINT", good)
     open(".env", "w").write(env)
-name = next((n for n, u in DEPLOYMENTS.items() if u == good), good)
-print(f"env: the key works on {name}; .env has ATAI_API_KEY (hidden) and ATAI_API_ENDPOINT={good}")
+print(f"env: the key works on {label(good)}; .env has ATAI_API_KEY (hidden) and ATAI_API_ENDPOINT={good}")
 EOF
 }
 
