@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stage 6 -- set the operating point for a false-alarm budget, and pin it in the agent.
 
-    python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3
+    python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3   # from a budget
+    python3 fit/operating_point.py --threshold 1.200 --windows-in-a-row 3          # set it yourself
     python3 fit/operating_point.py --threshold 1.200          # a threshold you chose yourself
 
 1. Choose, offline, from Stage 5's scores on val_normal alone (no faults, no
@@ -59,27 +60,35 @@ def alarms(labels, ts, scores, threshold: float, sustain: int) -> dict:
             "per_week": o["false_alarm_events"] / o["normal_days"] * 7}
 
 
-def choose(budget: float, sustain: int) -> float:
+def choose(budget: float, sustain: int, threshold: float | None = None) -> float:
+    """The lowest threshold within the budget; or, given `threshold`, what it would ring."""
     ts, scores, _ = read_output(CALIBRATION)
     labels = load_labels("val_normal")
     days = alarms(labels, ts, scores, math.inf, sustain)["days"]
-    allowed = math.floor(budget * days / 7 + 1e-9)
-    if allowed < 1:
-        log(f"val_normal covers {days:.1f} days: {budget:g} false alarm(s) a week allows none in that "
-            f"time, so the threshold is set to ring none on val_normal")
-    # Candidates are val_normal's own scores, rounded to 3 decimals (a threshold between
-    # two of them labels the same windows); the lowest whose alarms fit the budget.
-    cands = np.unique(np.round(scores, 3))
-    chosen = next(t for t in cands if alarms(labels, ts, scores, t, sustain)["alarms"] <= allowed)
-    print(f"\nval_normal: {len(scores):,} windows over {days:.1f} days; an alarm is {sustain} windows in a row "
-          f"over the threshold ({(sustain - 1) * 24} min after the first); at most {budget:g} false alarm(s) "
-          f"a week = {allowed} in {days:.1f} days")
+    head = (f"\nval_normal: {len(scores):,} windows over {days:.1f} days; an alarm is {sustain} windows in a row "
+            f"over the threshold ({(sustain - 1) * 24} min after the first)")
+    if threshold is None:
+        allowed = math.floor(budget * days / 7 + 1e-9)
+        if allowed < 1:
+            log(f"val_normal covers {days:.1f} days: {budget:g} false alarm(s) a week allows none in that "
+                f"time, so the threshold is set to ring none on val_normal")
+        # Candidates are val_normal's own scores, rounded to 3 decimals (a threshold between
+        # two of them labels the same windows); the lowest whose alarms fit the budget.
+        cands = np.unique(np.round(scores, 3))
+        threshold = float(next(t for t in cands if alarms(labels, ts, scores, t, sustain)["alarms"] <= allowed))
+        print(f"{head}; at most {budget:g} false alarm(s) a week = {allowed} in {days:.1f} days")
+        mark = "   <- chosen"
+    else:
+        a = alarms(labels, ts, scores, threshold, sustain)
+        print(f"{head}; your threshold {threshold:g} would have rung {a['alarms']} false alarm(s) in "
+              f"{days:.1f} days, {a['per_week']:.2f} a week")
+        mark = "   <- yours"
     print(f"  {'threshold':>10}{'window rate':>12}{'alarms':>8}{'per week':>9}")
-    for t in sorted({*np.quantile(scores, [0.90, 0.95, 0.98, 0.99, 0.995]).round(3), chosen}):
+    for t in sorted({*np.quantile(scores, [0.90, 0.95, 0.98, 0.99, 0.995]).round(3), threshold}):
         a = alarms(labels, ts, scores, t, sustain)
         print(f"  {t:>10.3f}{a['window_rate']:>12.2%}{a['alarms']:>8}{a['per_week']:>9.2f}"
-              + ("   <- chosen" if t == chosen else ""))
-    return float(chosen)
+              + (mark if t == threshold else ""))
+    return threshold
 
 
 def rows(path) -> dict:
@@ -89,11 +98,13 @@ def rows(path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--false-alarms-per-week", dest="budget", type=float, default=1.0, metavar="N",
-                    help="at most this many false alarms a week on normal running (default 1)")
+    how = ap.add_mutually_exclusive_group()
+    how.add_argument("--false-alarms-per-week", dest="budget", type=float, default=1.0, metavar="N",
+                     help="choose the threshold: at most N false alarms a week on normal running (default 1)")
+    how.add_argument("--threshold", type=float, metavar="X",
+                     help="set the threshold yourself; val_normal's alarms at it are shown")
     ap.add_argument("--windows-in-a-row", dest="sustain", type=int, default=3, metavar="N",
                     help="windows over the threshold in a row that ring an alarm, 24 min each (default 3)")
-    ap.add_argument("--threshold", type=float, help="set it yourself instead of from --false-alarms-per-week")
     ap.add_argument("--no-check", action="store_true", help="promote only; no package or session")
     args = ap.parse_args()
     load_dotenv()
@@ -104,7 +115,7 @@ def main() -> int:
     STATE = state_path("operating_point")
     state = load_state(STATE)
 
-    threshold = args.threshold if args.threshold is not None else choose(args.budget, args.sustain)
+    threshold = choose(args.budget, args.sustain, args.threshold)
     chosen = {"source": source["key"], "threshold": threshold, "sustain": args.sustain,
               "budget_per_week": None if args.threshold is not None else args.budget}
     if any(k in state and state[k] != v for k, v in chosen.items()):

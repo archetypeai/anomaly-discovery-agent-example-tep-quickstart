@@ -372,7 +372,8 @@ About 3 minutes. **Writes:** `fit/out/calibrate_state.json` and
 ### Stage 6: set the operating point for a false-alarm budget
 
 ```sh
-python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3
+python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3   # choose the threshold from a budget
+python3 fit/operating_point.py --threshold 1.200 --windows-in-a-row 3          # or set it yourself
 ```
 
 Two settings decide how sensitive the agent is, and neither changes the scores:
@@ -389,7 +390,13 @@ windows is more than one a day, yet three in a row rarely happens on normal data
    which `val_normal`'s runs would have rung at most `--false-alarms-per-week` alarms
    a week, an alarm being `--windows-in-a-row` windows in a row over it. No fault data
    is read: the windows in a row are chosen by how much delay you accept, and
-   detection is measured afterwards, by the test. `--threshold 1.200` sets one yourself instead.
+   detection is measured afterwards, by the test.
+
+   **Or set the threshold yourself** with `--threshold` (one or the other, not both),
+   for example a value from another site or from `fit/tune_threshold.py`. Stage 6 then
+   shows what `val_normal` would have rung at it before pinning it
+   (`your threshold 1.2 would have rung 2 false alarm(s) in 19.2 days, 0.73 a week`),
+   and Stage 9 reports the delivery's false alarms with no budget to check them against.
 2. **Pin it in the agent.** `predicted_label` comes from the blueprint's threshold, and
    a package carries no values. A promoted blueprint's threshold can't be changed on
    its own either: copying it with `overrides.values.threshold` is refused, because
@@ -429,7 +436,7 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
 
   | flag | becomes | where it lives |
   |---|---|---|
-  | `--false-alarms-per-week 1` | the threshold, 1.189 | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
+  | `--false-alarms-per-week 1`, or `--threshold X` | the threshold, 1.189 (or X) | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
   | `--windows-in-a-row 3` | the alarm rule | **not** in the blueprint: the agent labels each window on its own. It's kept in `fit/out/operating_point_state.json`, which Stage 9 and `fit/serve.py` read; the app's is `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js` (3), so change it there if you choose another |
 
   To see the threshold in the agent: `GET /api/agents/blueprints/{id}`, where the id is
