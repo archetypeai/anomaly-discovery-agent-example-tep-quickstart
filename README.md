@@ -456,7 +456,7 @@ ad-output-val_normal.csv: 1,150 windows, 45 invalid; FAR at threshold 1.215 = 1.
 python3 fit/tune_threshold.py
 ```
 
-Two settings decide how sensitive the agent is, and neither needs a new fit:
+Two settings decide how sensitive the agent is, and neither changes the scores:
 
 - **The threshold** on `anomaly_score`, set from normal data: the score that a target
   share of known-normal windows exceeds (here `val_normal`'s, as above).
@@ -509,14 +509,36 @@ To use the setting you choose:
   threshold (1.215), but every output row carries `anomaly_score`, so apply your
   threshold and sustain where you read the outputs. `python3 fit/score_delivery.py
   --far 0.02 --sustain 3` scores the delivery that way. Nothing is redeployed.
-- **Make it the agent's threshold**, so its labels, Stage 8's alarms and Stage 9's app
-  use it. A package carries no values, so the threshold comes from the blueprint: run
-  an optimization with it pinned (`--threshold 1.200` to `fit/optimize.py`, one value
-  instead of a range), promote that trial, and package the new blueprint. The scores
-  stay the same; only the labels change. This repo's scripts follow the one trial
-  they chose (Stage 5 takes the best macro-F1, which a pinned threshold need not be),
-  so applying it to the score is the quicker route here. The app's sustain is
-  `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js`.
+- **Make it the agent's threshold**, so the agent's own `predicted_label` uses it, in
+  batch and in serving, for anyone who deploys it:
+
+  ```sh
+  python3 fit/threshold_blueprint.py --threshold 1.200    # ~5 min optimization, then a check
+  ```
+
+  A package carries no values, so the threshold comes from the blueprint, and a
+  promoted blueprint's threshold can't be changed on its own: copying it with
+  `overrides.values.threshold` is refused, because the fitted detector is only
+  consistent with the values it was fitted under. So the script runs a 1-trial
+  optimization that pins every value of Stage 5's trial with the new threshold,
+  promotes it, and checks the new agent on `val_normal` against Stage 6's output.
+  Deploy that blueprint as Stages 6 and 8 deploy Stage 5's.
+
+  **Expect** (ours, at 1.200):
+
+  ```
+  otr_…: validation macro_f1 0.8571, recall 0.7880, precision 0.9850
+  promoted otr_… -> ad-tep-qs-otr_… (blp_…)
+  check on tep_val_normal.csv: 1,150 windows; scores within 8.4e-03 of Stage 6's; 23 anomaly at 1.2 (Stage 6: 17 at 1.215), 6 labels moved; 0 labels disagree with score > threshold
+  ```
+
+  The refit gives the same scores up to near ties (median difference 4×10⁻⁶; the
+  8.4×10⁻³ is one window whose 5th nearest neighbour changed, as in Stage 8). The 6
+  labels that moved are the windows scored between 1.200 and 1.215.
+
+The sustain is never part of the agent: count windows in a row where you read its
+labels, as Stage 7, Stage 8 and the app do (the app's is `SUSTAIN` in
+`app-serving/src/lib/stores/tep.svelte.js`).
 
 ### Stage 8: serve it, one window per query
 
@@ -729,7 +751,7 @@ python3 fit/cleanup.py --yes     # delete it
 
 [`fit/cleanup.py`](fit/cleanup.py) deletes the sessions, deployments and packages this
 quickstart left on the platform, starting from the packages the stages recorded in
-`fit/out/`: Stage 6's delivery; Stage 8's if `fit/serve.py` was killed before its own
+`fit/out/`: Stage 6's delivery; `fit/threshold_blueprint.py`'s check; Stage 8's if `fit/serve.py` was killed before its own
 cleanup; and Stage 9's serving bridge leftovers and `fit/library_embeddings.py`'s.
 For each package it lists the deployments and their sessions, so ones a stage never
 recorded are found too. The project, its copy of `ad`, the promoted blueprints, the
@@ -792,10 +814,10 @@ differs in your data or setup, and the expected outputs above show at which stag
 | `fit/test.py` | Stage 5 |
 | `fit/deliver.py` | Stage 6 |
 | `fit/score_delivery.py`, `fit/evaluate_detection.py`, `fit/tep_common.py` | Stage 7 |
-| `fit/tune_threshold.py` | Stage 7: the false-alarm budget, threshold against sustain |
+| `fit/tune_threshold.py`, `fit/threshold_blueprint.py` | Stage 7: the false-alarm budget, threshold against sustain; an agent at the chosen threshold |
 | `fit/serve.py` | Stage 8: the promoted blueprint served, delivery runs replayed one window per query, every answer checked against Stage 6 |
 | `fit/app_blueprint.py`, `fit/library_embeddings.py`, `app-serving/` | Stage 9: the app's blueprint (embeddings on); the reference library's embeddings; the live app, served from the platform ([README](app-serving/README.md)) |
-| `fit/cleanup.py` | delete the sessions, deployments and packages Stages 6, 8 and 9 left on the platform (`--yes`) |
+| `fit/cleanup.py` | delete the sessions, deployments and packages Stages 6 to 9 left on the platform (`--yes`) |
 | `MIGRATION.md` | moving from bundles and instances to projects, packages, deployments and sessions |
 | `eval_out/serving/` | Stage 8's replay: a row per window, served against batch, and a summary |
 | `data/prepared/` | Stage 1's output: library, validation, test and delivery files with their label sidecars (Git LFS) |
