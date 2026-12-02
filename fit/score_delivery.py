@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Stage 9 -- score the delivery against the held-back labels, and check the budget. Offline.
 
-    python3 fit/score_delivery.py                 # at Stage 6's threshold and sustain
-    python3 fit/score_delivery.py --sustain 4     # another sustain, same threshold
+    python3 fit/score_delivery.py                         # at Stage 6's threshold and windows in a row
+    python3 fit/score_delivery.py --windows-in-a-row 4    # another count, same threshold
 
 No API key, no network. Scores the delivery chunks' outputs per fault type
 (detection rate, runs detected, delay, AUROC) and the false alarms, at the agent's
 own threshold: the one Stage 6 set and Stage 7 tested. Then checks the budget: the
 alarms the delivery's normal running would have rung, a week, against Stage 6's
-`--budget`.
+`--false-alarms-per-week`.
 
 Writes eval_out/delivery/evaluation.json.
 """
@@ -26,7 +26,8 @@ OUT = REPO / "eval_out" / "delivery"
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--sustain", type=int, help="windows in a row that ring an alarm (default: Stage 6's)")
+    ap.add_argument("--windows-in-a-row", dest="sustain", type=int,
+                    help="windows over the threshold in a row that ring an alarm (default: Stage 6's)")
     args = ap.parse_args()
     state = REPO / "fit" / "out" / "operating_point_state.json"
     if not state.exists():

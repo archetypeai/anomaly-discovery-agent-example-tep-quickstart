@@ -13,7 +13,7 @@ drops INVALID windows (seams), joins each window to the label of its END row,
 and reports — per IDV, pooled over slices —
 
     detection rate    fraction of post-onset windows over the threshold
-    sims detected     runs with a sustained crossing (`--sustain` consecutive)
+    sims detected     runs with a sustained crossing (`--windows-in-a-row` consecutive)
     delay             hours from fault onset to that first sustained crossing
     AUROC             fault windows vs every normal window, threshold-free
 
@@ -74,7 +74,7 @@ def main() -> int:
     ap.add_argument("--threshold", type=float, default=None,
                     help="the detector's own threshold (from the artifact / fit record)")
     ap.add_argument("--far", type=float, default=0.01)
-    ap.add_argument("--sustain", type=int, default=3)
+    ap.add_argument("--windows-in-a-row", "--sustain", dest="sustain", type=int, default=3)
     ap.add_argument("--baseline", type=Path, default=None,
                     help="fit/out/baseline_pca.json (default) for the side-by-side")
     ap.add_argument("--out", type=Path, default=None,

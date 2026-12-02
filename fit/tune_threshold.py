@@ -2,7 +2,7 @@
 """Stage 9, optional -- the whole trade-off between threshold and sustain, on the delivery. Offline.
 
     python3 fit/tune_threshold.py
-    python3 fit/tune_threshold.py --far 0.01 0.02 --sustain 2 3 4
+    python3 fit/tune_threshold.py --far 0.01 0.02 --windows-in-a-row 2 3 4
 
 No API key, no network. Reads Stage 8's outputs and Stage 5's val_normal scores. For
 each target false-alarm rate it sets the threshold on val_normal's scores, and for each
@@ -36,7 +36,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--far", type=float, nargs="+", default=[0.005, 0.01, 0.02, 0.05],
                     help="target false-alarm rates on val_normal")
-    ap.add_argument("--sustain", type=int, nargs="+", default=[1, 2, 3, 5],
+    ap.add_argument("--windows-in-a-row", dest="sustain", type=int, nargs="+", default=[1, 2, 3, 5],
                     help="consecutive windows over the threshold that ring an alarm")
     args = ap.parse_args()
 
@@ -52,7 +52,7 @@ def main() -> int:
         chosen = json.loads(state.read_text())["threshold"]
         print(f"; Stage 6's threshold {chosen} is a {(vscore > chosen).mean():.2%} target", end="")
     print()
-    print(f"\n  {'target':>7}{'threshold':>10}{'sustain':>8}{'window FAR':>11}"
+    print(f"\n  {'target':>7}{'threshold':>10}{'in a row':>9}{'window FAR':>11}"
           f"{'false alarms':>14}{'per week':>9}{'runs detected':>15}{'time to alarm h':>17}")
     for far in args.far:
         thr = calibrate_threshold(vscore, far)
@@ -63,7 +63,7 @@ def main() -> int:
                       if s.get("alarm_delay_h") is not None]
             per_week = o["false_alarm_events"] / o["normal_days"] * 7
             timing = f"{np.median(delays):.1f} / {np.quantile(delays, 0.9):.1f}" if delays else "—"
-            print(f"  {far:>7.1%}{thr:>10.3f}{sustain:>8}{o['far']:>11.2%}"
+            print(f"  {far:>7.1%}{thr:>10.3f}{sustain:>9}{o['far']:>11.2%}"
                   f"{o['false_alarm_events']:>14}{per_week:>9.2f}"
                   f"{o['sims_detected']:>9}/{o['sims_total']:<5}{timing:>17}")
         print()

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Stage 6 -- set the operating point for a false-alarm budget, and pin it in the agent.
 
-    python3 fit/operating_point.py --budget 1 --sustain 3     # at most 1 false alarm a week, 3 windows in a row
+    python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3
     python3 fit/operating_point.py --threshold 1.200          # a threshold you chose yourself
 
 1. Choose, offline, from Stage 5's scores on val_normal alone (no faults, no
-   labels beyond "this was normal"): an alarm rings when `--sustain` windows in a
-   row score over the threshold, and the threshold is the lowest at which
-   val_normal's runs would have rung at most `--budget` alarms a week. The
-   sustain is chosen by delay, not by data: each window adds 24 minutes at step 8.
+   labels beyond "this was normal"): an alarm rings when `--windows-in-a-row`
+   windows in a row score over the threshold, and the threshold is the lowest at
+   which val_normal's runs would have rung at most `--false-alarms-per-week`
+   alarms a week. The windows in a row are chosen by delay, not by data: each
+   adds 24 minutes at step 8.
 2. Pin it. `predicted_label` comes from the blueprint's threshold, and a promoted
    blueprint's threshold can't be changed on its own: a copy with
    `overrides.values.threshold` is refused (400), because the fitted detector is
@@ -64,15 +65,15 @@ def choose(budget: float, sustain: int) -> float:
     days = alarms(labels, ts, scores, math.inf, sustain)["days"]
     allowed = math.floor(budget * days / 7 + 1e-9)
     if allowed < 1:
-        log(f"val_normal covers {days:.1f} days: a budget of {budget} a week allows no alarm in that "
+        log(f"val_normal covers {days:.1f} days: {budget:g} false alarm(s) a week allows none in that "
             f"time, so the threshold is set to ring none on val_normal")
     # Candidates are val_normal's own scores, rounded to 3 decimals (a threshold between
     # two of them labels the same windows); the lowest whose alarms fit the budget.
     cands = np.unique(np.round(scores, 3))
     chosen = next(t for t in cands if alarms(labels, ts, scores, t, sustain)["alarms"] <= allowed)
-    print(f"\nval_normal: {len(scores):,} windows over {days:.1f} days; sustain {sustain} "
-          f"({(sustain - 1) * 24} min after the first window over); budget {budget:g} a week = "
-          f"{allowed} alarm(s) in {days:.1f} days")
+    print(f"\nval_normal: {len(scores):,} windows over {days:.1f} days; an alarm is {sustain} windows in a row "
+          f"over the threshold ({(sustain - 1) * 24} min after the first); at most {budget:g} false alarm(s) "
+          f"a week = {allowed} in {days:.1f} days")
     print(f"  {'threshold':>10}{'window rate':>12}{'alarms':>8}{'per week':>9}")
     for t in sorted({*np.quantile(scores, [0.90, 0.95, 0.98, 0.99, 0.995]).round(3), chosen}):
         a = alarms(labels, ts, scores, t, sustain)
@@ -88,9 +89,11 @@ def rows(path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--budget", type=float, default=1.0, help="false alarms a week at most (default 1)")
-    ap.add_argument("--sustain", type=int, default=3, help="windows in a row that ring an alarm (default 3)")
-    ap.add_argument("--threshold", type=float, help="set it yourself instead of from --budget")
+    ap.add_argument("--false-alarms-per-week", dest="budget", type=float, default=1.0, metavar="N",
+                    help="at most this many false alarms a week on normal running (default 1)")
+    ap.add_argument("--windows-in-a-row", dest="sustain", type=int, default=3, metavar="N",
+                    help="windows over the threshold in a row that ring an alarm, 24 min each (default 3)")
+    ap.add_argument("--threshold", type=float, help="set it yourself instead of from --false-alarms-per-week")
     ap.add_argument("--no-check", action="store_true", help="promote only; no package or session")
     args = ap.parse_args()
     load_dotenv()
@@ -148,8 +151,12 @@ def main() -> int:
                               "values": {**source["values"], "threshold": threshold}}
         save_state(STATE, state)
         log(f"promoted {trial['id']} -> {bp['blueprint_key']} ({bp['id']})")
-    print(f"\noperating point: threshold {threshold}, sustain {args.sustain}; "
+    print(f"\noperating point: threshold {threshold}, {args.sustain} windows in a row; "
           f"blueprint {state['blueprint']['key']} ({state['blueprint']['id']})")
+    print(f"  in the blueprint: threshold {threshold} (values.threshold): every window scored over it is "
+          f"labelled anomaly, in batch and in serving")
+    print(f"  not in the blueprint: {args.sustain} windows in a row, counted where the labels are read "
+          f"(Stage 9 and fit/serve.py read it from {STATE.name}; the app's SUSTAIN is 3)")
     if args.no_check:
         return 0
 

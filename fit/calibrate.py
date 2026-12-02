@@ -78,7 +78,7 @@ def main() -> int:
     print(f"\n{SOURCE.name}: {len(scores) + invalid:,} windows, {invalid} invalid (they span two runs); "
           f"scores median {np.median(scores):.3f}, 99th percentile {np.quantile(scores, .99):.3f}, "
           f"max {scores.max():.3f}; {(scores > pinned).mean():.2%} over Stage 4's {pinned}")
-    print("next: python3 fit/operating_point.py --budget 1 --sustain 3")
+    print("next: python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3")
     return 0
 
 

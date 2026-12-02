@@ -372,24 +372,24 @@ About 3 minutes. **Writes:** `fit/out/calibrate_state.json` and
 ### Stage 6: set the operating point for a false-alarm budget
 
 ```sh
-python3 fit/operating_point.py --budget 1 --sustain 3
+python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3
 ```
 
 Two settings decide how sensitive the agent is, and neither changes the scores:
 
 - **The threshold** on `anomaly_score`: a window over it is labelled `anomaly`.
-- **The sustain:** how many windows in a row must cross it before an alarm rings.
-  Each extra window adds 24 minutes at step 8, and removes most one-off crossings.
+- **The windows in a row:** how many must cross it before an alarm rings. Each extra
+  window adds 24 minutes at step 8, and removes most one-off crossings.
 
-Set the budget the way the people who answer the alarms count them: alarms per week
+Set the false-alarm budget the way the people who answer the alarms count them: alarms per week
 or per shift, not a share of windows. At step 8 there are 60 windows a day, so 2% of
 windows is more than one a day, yet three in a row rarely happens on normal data.
 
 1. **Choose**, from Stage 5's scores on `val_normal` alone: the lowest threshold at
-   which `val_normal`'s runs would have rung at most `--budget` alarms a week, an alarm
-   being `--sustain` windows in a row over it. No fault data is read: the sustain is
-   chosen by how much delay you accept, and detection is measured afterwards, by the
-   test. `--threshold 1.200` sets one yourself instead.
+   which `val_normal`'s runs would have rung at most `--false-alarms-per-week` alarms
+   a week, an alarm being `--windows-in-a-row` windows in a row over it. No fault data
+   is read: the windows in a row are chosen by how much delay you accept, and
+   detection is measured afterwards, by the test. `--threshold 1.200` sets one yourself instead.
 2. **Pin it in the agent.** `predicted_label` comes from the blueprint's threshold, and
    a package carries no values. A promoted blueprint's threshold can't be changed on
    its own either: copying it with `overrides.values.threshold` is refused, because
@@ -402,7 +402,7 @@ windows is more than one a day, yet three in a row rarely happens on normal data
 **Expect** (ours):
 
 ```
-val_normal: 1,150 windows over 19.2 days; sustain 3 (48 min after the first window over); budget 1 a week = 2 alarm(s) in 19.2 days
+val_normal: 1,150 windows over 19.2 days; an alarm is 3 windows in a row over the threshold (48 min after the first); at most 1 false alarm(s) a week = 2 in 19.2 days
    threshold window rate  alarms per week
        1.143       9.91%      10     3.65
        1.168       5.04%       7     2.56
@@ -413,16 +413,27 @@ val_normal: 1,150 windows over 19.2 days; sustain 3 (48 min after the first wind
 otr_…: validation macro_f1 0.8565, recall 0.7915, precision 0.9796
 promoted otr_… -> ad-tep-qs-otr_… (blp_…)
 
-operating point: threshold 1.189, sustain 3; blueprint ad-tep-qs-otr_… (blp_…)
+operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_… (blp_…)
+  in the blueprint: threshold 1.189 (values.threshold): every window scored over it is labelled anomaly, in batch and in serving
+  not in the blueprint: 3 windows in a row, counted where the labels are read (Stage 9 and fit/serve.py read it from operating_point_state.json; the app's SUSTAIN is 3)
 check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 windows labelled anomaly; 0 labels disagree with score > threshold
 ```
 
-- **A budget of 1 a week allows 2 alarms in `val_normal`'s 19.2 days,** and 1.189 is
+- **1 false alarm a week allows 2 in `val_normal`'s 19.2 days,** and 1.189 is
   the lowest threshold that rings no more than 2. Above it the count hardly falls (2
   up to 1.219); below it, it climbs fast (7 at 1.168).
 - **The refit changes only the labels:** its scores are identical to Stage 5's. The
   threshold isn't used to fit the detector, only to label its scores, but the
   platform ties a fitted model to every value it was fitted under.
+- **What ends up in the agent:**
+
+  | flag | becomes | where it lives |
+  |---|---|---|
+  | `--false-alarms-per-week 1` | the threshold, 1.189 | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
+  | `--windows-in-a-row 3` | the alarm rule | **not** in the blueprint: the agent labels each window on its own. It's kept in `fit/out/operating_point_state.json`, which Stage 9 and `fit/serve.py` read; the app's is `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js` (3), so change it there if you choose another |
+
+  To see the threshold in the agent: `GET /api/agents/blueprints/{id}`, where the id is
+  `blueprint.id` in `fit/out/operating_point_state.json`; it is `source.values.threshold`.
 - **`val_normal` covers 19 days,** so a budget below one alarm in that time can't be
   told apart from zero: the script says so and picks the threshold that rings none.
   For a tighter budget, set it on more normal running time, and on normal data from
@@ -517,13 +528,13 @@ python3 fit/score_delivery.py
   windows the platform marked invalid (100 per file at step 8, the windows that
   span two runs) are left out.
 - **At the agent's own operating point:** its threshold (1.189) and Stage 6's
-  sustain (3). `--sustain` tries another.
+  windows in a row (3). `--windows-in-a-row` tries another count.
 - **Reported, per fault type:** detection rate (share of post-onset windows over
   the threshold), runs detected (3 consecutive windows over it, 48 minutes apart
   end to end at step 8, so one spike does not count), delay to the first of those
   windows, and AUROC; overall, the false-alarm rate on normal windows and how many
   sustained false alarms would have rung during normal running.
-- **The budget check:** those false alarms a week, against Stage 6's `--budget`.
+- **The budget check:** those false alarms a week, against Stage 6's `--false-alarms-per-week`.
 
 **Expect** (ours):
 
@@ -565,26 +576,26 @@ python3 fit/tune_threshold.py
 ```
 
 Stage 6 chooses from normal data alone. With the delivery's labels you can see the
-whole trade-off between threshold and sustain that it chose from: for each target
-share of `val_normal`'s windows and each sustain, the false alarms that would have
+whole trade-off between the threshold and the windows in a row that it chose from:
+for each target share of `val_normal`'s windows and each count, the false alarms that would have
 rung, the runs detected, and the time to the alarm.
 
 **Expect** (ours; an excerpt):
 
 ```
-   target threshold sustain window FAR  false alarms per week  runs detected  time to alarm h
-     0.5%     1.245       3      0.42%             0     0.00       69/80           1.2 / 7.3
-     1.0%     1.219       1      2.11%            30     7.59       73/80           0.8 / 4.2
-     1.0%     1.219       2      2.11%             5     1.27       70/80           0.8 / 4.8
-     1.0%     1.219       3      2.11%             0     0.00       70/80           1.2 / 7.2
-     1.0%     1.219       5      2.11%             0     0.00       68/80           2.0 / 6.6
-     2.0%     1.200       3      3.55%             1     0.25       71/80           1.2 / 5.2
-     5.0%     1.168       3      9.40%             2     0.51       71/80           1.2 / 5.2
+   target threshold in a row window FAR  false alarms per week  runs detected  time to alarm h
+     0.5%     1.245        3      0.42%             0     0.00       69/80           1.2 / 7.3
+     1.0%     1.219        1      2.11%            30     7.59       73/80           0.8 / 4.2
+     1.0%     1.219        2      2.11%             5     1.27       70/80           0.8 / 4.8
+     1.0%     1.219        3      2.11%             0     0.00       70/80           1.2 / 7.2
+     1.0%     1.219        5      2.11%             0     0.00       68/80           2.0 / 6.6
+     2.0%     1.200        3      3.55%             1     0.25       71/80           1.2 / 5.2
+     5.0%     1.168        3      9.40%             2     0.51       71/80           1.2 / 5.2
 
 over 27.7 days of normal running and 80 faulty runs; time to alarm is median / 90th percentile
 ```
 
-- **The sustain does most of the work.** At 1.219, one window over it is enough for
+- **The windows in a row do most of the work.** At 1.219, one window over it is enough for
   30 false alarms in 27.7 days (7.6 a week); two in a row, 5; three in a row, none.
 - **A lower threshold buys speed here, not detections.** The 17 detectable fault
   types are caught in every run in every row (68 runs). The runs that differ are all
@@ -592,11 +603,12 @@ over 27.7 days of normal running and 80 faulty runs; time to alarm is median / 9
   like that: check the AUROC column before lowering the threshold to chase one. What
   a lower threshold buys is time: the slowest faults alarm sooner.
 - **Time to alarm runs to the window that rings it**, as Stage 10 times it. Stage 9's
-  delay column times the first window of the run, (sustain − 1) × 24 minutes earlier.
+  delay column times the first window of the run, (windows in a row − 1) × 24 minutes
+  earlier.
 
 To try a point without a new agent, apply it to the score: every output row carries
 `anomaly_score`, so `python3 fit/evaluate_detection.py --platform-output
-eval_out/delivery/ad-output-full_chunk_*.csv --threshold 1.200 --sustain 2` scores the
+eval_out/delivery/ad-output-full_chunk_*.csv --threshold 1.200 --windows-in-a-row 2` scores the
 delivery at another threshold and sustain. To make it the agent's, rerun Stage 6. The
 sustain is never part of the agent: count windows in a row where you read its labels,
 as Stage 9, Stage 10 and the app do (the app's is `SUSTAIN` in
@@ -847,7 +859,7 @@ labels.
 | 1–3 | delivery rows; runs in a role; role checks | 80,640; 218; 180,835 passed |
 | 4 | validation macro-F1, k 5 / k 10 | 0.8547 / 0.8540 |
 | 5 | `val_normal` windows over Stage 4's 1.215 | 1.48% |
-| 6 | threshold for at most 1 false alarm a week (3 in a row); refit's scores | 1.189; identical |
+| 6 | threshold for at most 1 false alarm a week (3 windows in a row); refit's scores | 1.189; identical |
 | 7 | test macro-F1 | 0.7390 |
 | 8 | delivery outputs | 4 files, full coverage, step 8 |
 | 9 | detection / AUROC; runs detected | 79.8% / 0.903; 71 of 80 (all 68 detectable) |

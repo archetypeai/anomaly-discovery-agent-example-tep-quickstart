@@ -21,8 +21,8 @@ Stage 8's batch output for the same window:
      `window_size` (`--windows-per-query N` sends N windows at once);
   4. every answer against Stage 8: `predicted_label`, and `anomaly_score` to
      within 1e-4 relative (served and batch differ by ~1e-5, float32 noise);
-     the first sustained alarm (3 consecutive anomaly windows) of each run,
-     served and batch;
+     the first sustained alarm (Stage 6's windows in a row, 3 by default, all
+     labelled anomaly) of each run, served and batch;
   5. the session cancelled, the deployment stopped, and all three deleted, however it went
      (Ctrl-C, SIGTERM and SIGHUP included; a second signal waits for it).
      Their ids are kept in fit/out/serve_state.json until then, so if the
@@ -49,7 +49,7 @@ from ad_api import (create_package, deploy, deployment_ready, end_deployment, en
 MODEL = "tep-ad"                 # the name a query gives in `model`
 ONSET = 160                      # TEP's 48-hour runs: the fault starts after sample 160 (8 h)
 SAMPLE_H = 3 / 60
-SUSTAIN = 3
+SUSTAIN = int(load_state(state_path("operating_point")).get("sustain", 3))   # Stage 6's windows in a row
 OUT = REPO / "eval_out" / "serving"
 
 
