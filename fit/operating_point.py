@@ -64,6 +64,24 @@ def alarms(labels, ts, scores, threshold: float, sustain: int) -> dict:
 PER = {"week": 7, "day": 1}   # days in each budget unit
 
 
+def lowest_threshold(labels, ts, scores, budget: float, sustain: int, unit: str = "week") -> tuple[float, int, float]:
+    """(threshold, alarms allowed, days): the lowest threshold at which these normal scores ring at
+    most `budget` false alarms a `unit`, an alarm being `sustain` windows in a row over it."""
+    days = alarms(labels, ts, scores, math.inf, sustain)["days"]
+    allowed = math.floor(budget * days / PER[unit] + 1e-9)
+    # Candidates are the scores themselves, rounded to 3 decimals (a threshold between
+    # two of them labels the same windows). Walk down from the highest and stop at the
+    # first that breaks the budget: the alarm count is not monotonic, because far enough
+    # down the runs over the threshold merge into one long alarm per run, which counts
+    # once, and "the lowest that fits" would then flag almost every window.
+    chosen = None
+    for t in np.unique(np.round(scores, 3))[::-1]:
+        if alarms(labels, ts, scores, t, sustain)["alarms"] > allowed:
+            break
+        chosen = float(t)
+    return chosen if chosen is not None else float(np.round(scores.max(), 3)), allowed, days
+
+
 def choose(budget: float, sustain: int, threshold: float | None = None, unit: str = "week") -> float:
     """The lowest threshold within `budget` false alarms a `unit`; or, given `threshold`, what it would ring."""
     ts, scores, _ = read_output(CALIBRATION)
@@ -72,14 +90,10 @@ def choose(budget: float, sustain: int, threshold: float | None = None, unit: st
     head = (f"\nval_normal: {len(scores):,} windows over {days:.1f} days; an alarm is {sustain} windows in a row "
             f"over the threshold ({(sustain - 1) * 24} min after the first)")
     if threshold is None:
-        allowed = math.floor(budget * days / PER[unit] + 1e-9)
+        threshold, allowed, days = lowest_threshold(labels, ts, scores, budget, sustain, unit)
         if allowed < 1:
             log(f"val_normal covers {days:.1f} days: {budget:g} false alarm(s) a {unit} allows none in that "
                 f"time, so the threshold is set to ring none on val_normal")
-        # Candidates are val_normal's own scores, rounded to 3 decimals (a threshold between
-        # two of them labels the same windows); the lowest whose alarms fit the budget.
-        cands = np.unique(np.round(scores, 3))
-        threshold = float(next(t for t in cands if alarms(labels, ts, scores, t, sustain)["alarms"] <= allowed))
         print(f"{head}; at most {budget:g} false alarm(s) a {unit} = {allowed} in {days:.1f} days")
         mark = "   <- chosen"
     else:

@@ -479,6 +479,16 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   told apart from zero: the script says so and picks the threshold that rings none.
   For a tighter budget, set it on more normal running time, and on normal data from
   every operating condition the agent will see.
+- **Leave margin: a budget set on 19 days doesn't always hold.** `val_normal`'s 10
+  runs score lower than the delivery's normal running: 2.70% of their windows are
+  over 1.189, against 5.12% of the delivery's, fault-free runs and the hours before
+  a fault alike. Each run has its own disturbance seed, and 10 runs is a small sample
+  of normal. At a tight budget the threshold sits in the far tail and the gap barely
+  matters: 1 a week rang 0.25 a week on the delivery. At a loose one it sits in the
+  bulk of the scores and the gap multiplies: `--false-alarms-per-day 0.5` picks 1.146,
+  which rang 1.70 a day. Ask for less than you can afford, or set it on more normal
+  running time; Stage 9 says whether it held, and `fit/tune_threshold.py` shows where
+  it stops holding.
 - **To set another operating point,** move `operating_point_state.json`,
   `test_state.json` and `deliver_state.json` in `fit/out/` aside and rerun Stages 6
   to 9: the agent changes, so its test and its delivery are redone.
@@ -612,39 +622,44 @@ budget: 1 false alarm(s) in 27.7 days of normal running = 0.25 a week, against 1
 
 **Writes:** `eval_out/delivery/evaluation.json`.
 
-#### The whole trade-off, after the fact (optional)
+#### What other budgets would have done (optional)
 
 ```sh
-python3 fit/tune_threshold.py
+python3 fit/tune_threshold.py                              # 0.5, 1, 2 and 5 a week; 1, 2, 3 and 5 in a row
+python3 fit/tune_threshold.py --false-alarms-per-day 0.25 0.5
 ```
 
-Stage 6 chooses from normal data alone. With the delivery's labels you can see the
-whole trade-off between the threshold and the windows in a row that it chose from:
-for each target share of `val_normal`'s windows and each count, the false alarms that would have
-rung, the runs detected, and the time to the alarm.
+For each budget and number of windows in a row, it picks the threshold exactly as
+Stage 6 would, from `val_normal` alone, then scores the delivery at it as Stage 9
+does: the false alarms that would have rung, whether the budget **held**, the runs
+detected, and the time to the alarm. It reads the delivery's labels, so it shows the
+trade-off after the fact; Stage 6 chooses before the test.
 
 **Expect** (ours; an excerpt):
 
 ```
-   target threshold in a row window FAR  false alarms per week  runs detected  time to alarm h
-     0.5%     1.245        3      0.42%             0     0.00       69/80           1.2 / 7.3
-     1.0%     1.219        1      2.11%            30     7.59       73/80           0.8 / 4.2
-     1.0%     1.219        2      2.11%             5     1.27       70/80           0.8 / 4.8
-     1.0%     1.219        3      2.11%             0     0.00       70/80           1.2 / 7.2
-     1.0%     1.219        5      2.11%             0     0.00       68/80           2.0 / 6.6
-     2.0%     1.200        3      3.55%             1     0.25       71/80           1.2 / 5.2
-     5.0%     1.168        3      9.40%             2     0.51       71/80           1.2 / 5.2
-
-over 27.7 days of normal running and 80 faulty runs; time to alarm is median / 90th percentile
+        budget in a row threshold window FAR  false alarms per week  held  runs detected  time to alarm h
+    0.5 a week        3     1.243      0.48%             0     0.00   yes       69/80           1.2 / 7.3
+      1 a week        1     1.251      0.24%             4     1.01    NO       71/80           0.4 / 4.8
+      1 a week        3     1.189      5.12%             1     0.25   yes       71/80           1.2 / 5.2   <- Stage 6
+      1 a week        5     1.132     20.30%            23     5.82    NO       72/80           2.0 / 5.9
+      2 a week        3     1.175      7.95%             2     0.51   yes       71/80           1.2 / 5.2
+      5 a week        3     1.130     20.42%            50    12.65    NO       74/80           1.2 / 6.9
 ```
 
-- **The windows in a row do most of the work.** At 1.219, one window over it is enough for
-  30 false alarms in 27.7 days (7.6 a week); two in a row, 5; three in a row, none.
-- **A lower threshold buys speed here, not detections.** The 17 detectable fault
-  types are caught in every run in every row (68 runs). The runs that differ are all
-  IDV 3, 9 and 15, whose AUROC is 0.48–0.50, and no threshold catches a fault type
-  like that: check the AUROC column before lowering the threshold to chase one. What
-  a lower threshold buys is time: the slowest faults alarm sooner.
+- **Up to 2 a week, at 3 in a row, the budget held;** above that it didn't, for the
+  reason under Stage 6: `val_normal` scores lower than the delivery's normal running.
+- **The windows in a row matter as much as the threshold.** At 1 in a row, a single
+  noisy window rings, and 1 a week rang 4 times in four weeks. At 5 in a row,
+  `val_normal` almost never alarms, so its budget is met only once the threshold is
+  down where a fifth of the delivery's normal windows cross it, and the delivery rang
+  23 times.
+  3 in a row is where a budget set on 19 days carried over.
+- **A lower threshold buys speed here, not detections.** All 17 detectable fault types
+  are caught in every run in every row above (68 runs); the rows differ only in
+  IDV 3, 9 and 15, whose AUROC is 0.48–0.50, where a "detection" is a false alarm
+  that fell after onset. Check the AUROC column before lowering the threshold to chase
+  one. What a lower threshold buys is time: the slowest faults alarm sooner.
 - **Time to alarm runs to the window that rings it**, as Stage 10 times it. Stage 9's
   delay column times the first window of the run, (windows in a row − 1) × 24 minutes
   earlier.
@@ -933,7 +948,7 @@ differs in your data or setup, and the expected outputs above show at which stag
 | `fit/test.py` | Stage 7 |
 | `fit/deliver.py` | Stage 8 |
 | `fit/score_delivery.py`, `fit/evaluate_detection.py`, `fit/tep_common.py` | Stage 9 |
-| `fit/tune_threshold.py` | Stage 9, optional: the whole trade-off between threshold and sustain |
+| `fit/tune_threshold.py` | Stage 9, optional: what other budgets would have done, and whether each held |
 | `fit/serve.py` | Stage 10: the tested blueprint served, delivery runs replayed one window per query, every answer checked against Stage 8 |
 | `fit/app_blueprint.py`, `fit/library_embeddings.py`, `app-serving/` | Stage 11: the app's blueprint (embeddings on); the reference library's embeddings; the live app, served from the platform ([README](app-serving/README.md)) |
 | `fit/cleanup.py` | delete the sessions, deployments and packages Stages 5 to 11 left on the platform (`--yes`) |
