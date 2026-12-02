@@ -70,7 +70,7 @@
 				<Label variant="sectionHeader">Pace</Label>
 				<p class={PROSE}>
 					A window every {step} samples ({(hours(step) * 60).toFixed(0)} min of process time), the step
-					the optimization chose and every stage uses, so alarms match Stage 6's output window for
+					the optimization chose and every stage uses, so alarms match Stage 8's output window for
 					window. A detection (3 windows over the line) spans {(hours(2 * step) * 60).toFixed(0)} min.
 					Paced by the platform at {s.rate.toFixed(1)} windows/s: the replayer waits for each block's
 					windows.

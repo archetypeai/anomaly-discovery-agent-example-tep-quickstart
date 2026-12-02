@@ -114,7 +114,7 @@ def main() -> int:
                 print(f"    {json.dumps({k: t.get(k) for k in ('error', 'failure_reason', 'message') if t.get(k)})}")
         ok = ok and opt["status"] == "completed"
     if ok:
-        print("\nnext: python3 fit/test.py (promotes the best trial across these runs)")
+        print("\nnext: python3 fit/calibrate.py (promotes the best trial across these runs)")
     return 0 if ok else 1
 
 

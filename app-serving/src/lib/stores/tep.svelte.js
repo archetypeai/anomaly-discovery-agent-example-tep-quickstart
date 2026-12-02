@@ -48,8 +48,9 @@ const RATE_WINDOW_MS = 5000;
  *  the trail is the run's path through the detector's space — not a history. */
 const MAX_TRAIL = 400;
 
-/** A detection is N consecutive windows over threshold: the same `--sustain`
- *  rule Stage 7 scores with, so the dashboard and the README agree. */
+/** A detection is N consecutive windows over threshold: the alarm rule Stage 6's
+ *  `--windows-in-a-row` sets and Stage 9 scores with (not an AD agent setting). It is
+ *  not read from Stage 6: change it here if you choose another count. */
 const SUSTAIN = 3;
 
 /** Which plant unit each channel belongs to, for the flowsheet and the grid.

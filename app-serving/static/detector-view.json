@@ -44,12 +44,12 @@
     0.0651,
     0.0587
   ],
-  "threshold": 1.215,
+  "threshold": 1.189,
   "nNeighbors": 5,
   "metric": "l2",
   "windowSize": 48,
   "stepSize": 8,
-  "blueprint": "ad-tep-qs-otr_1vc8csqwgy9048yqdz9xhmcfsn",
+  "blueprint": "ad-tep-qs-otr_7dg8kqgt178ps9zg2ct1p0ssfm",
   "layout": {
     "ref": {
       "offset": 0,

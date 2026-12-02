@@ -192,6 +192,44 @@ def save_state(path: Path, state: dict) -> None:
     path.write_text(json.dumps(state, indent=1))
 
 
+def best_run(opt_state: dict) -> str:
+    """The optimization whose best trial scores highest, across fit/optimize.py's runs."""
+    best = None
+    for r in opt_state.get("runs", []):
+        opt = request("GET", f"{agents_base()}/optimizations/{r['optimization']}")
+        value = (opt.get("best_trial") or {}).get("objective_value")
+        log(f"{opt['id']}: {opt['status']}, best {value}")
+        if opt["status"] == "completed" and value is not None and (best is None or value > best[1]):
+            best = (opt["id"], value)
+    if not best:
+        raise SystemExit("no completed optimization with a scored trial: run fit/optimize.py")
+    return best[0]
+
+
+def promote(opt_id: str, trial_id: str | None, key: str | None = None) -> dict:
+    opt = request("GET", f"{agents_base()}/optimizations/{opt_id}")
+    trials = request("GET", f"{agents_base()}/optimizations/{opt_id}/trials?limit=1000")["data"]
+    tid = trial_id or opt.get("best_trial_id")
+    trial = next((t for t in trials if t["id"] == tid), None)
+    if not trial or trial["status"] != "completed":
+        raise SystemExit(f"trial {tid} of {opt_id} is not a completed trial")
+    vals = {**opt["overrides"]["values"], **trial["trial_values"]["values"]}
+    if trial.get("promoted_blueprint"):
+        bp = trial["promoted_blueprint"]
+        log(f"{tid} already promoted -> {bp['blueprint_key']} ({bp['id']})")
+        return {"id": bp["id"], "key": bp["blueprint_key"], "trial": tid, "values": vals}
+    url = f"{agents_base()}/optimizations/{opt_id}/trials/{tid}/promote"
+    body = {
+        "name": f"AD TEP quickstart (w {vals['window_size']}, step {vals['step_size']}, k {vals['n_neighbors']}, "
+                f"{vals['metric']}, PCA {vals['pca_components']}, threshold {vals['threshold']:.3f})",
+        "description": f"Promoted from {opt_id}; detector fitted on the 40 fault-free reference sims."}
+    # The platform's key unless one is asked for: <base key>-<trial id>, so
+    # ad-tep-qs-otr_... (fit/atai.py's BASE_KEY). Choosing one can take the admin role.
+    bp = request("POST", url, body={**body, "blueprint_key": key} if key else body)
+    log(f"promoted {tid} -> {bp['blueprint_key']} ({bp['id']})")
+    return {"id": bp["id"], "key": bp["blueprint_key"], "trial": tid, "values": vals}
+
+
 def wait(kind: str, obj_id: str, every_s: int = 30) -> dict:
     """Poll /agents/<kind>/<id> until terminal."""
     last = None

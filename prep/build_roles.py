@@ -15,9 +15,9 @@ them apart; this only assigns the roles).
                 Optimize `validation_examples`: what chooses the settings.
   test/         eval slices 02-04, same format. Evals, once.
   delivery/     the delivery chunks and val_normal, with no label column: the
-                files Stage 6 runs as agents.
+                files Stage 8 runs as agents (and val_normal, Stage 5's).
   labels/       every validation, test and delivery file's `_labels.csv`
-                sidecar: Stage 3 checks against them, Stage 7 scores with them.
+                sidecar: Stage 3 checks against them, Stage 9 scores with them.
 
 Everything Stages 3-7 read is under data/roles/, which the repo ships, so a
 clone can start at Stage 3 without the raw data. Writes data/roles/ and
@@ -99,8 +99,8 @@ def main() -> int:
                             **counts})
             print(f"{role}: {dst.name} {counts['normal']:,} normal / {counts['anomaly']:,} anomaly rows")
 
-    # Delivery: the files Stage 6 runs, with no label column. val_normal goes too,
-    # so Stage 7 can set the 1%-false-alarm threshold from its scores.
+    # Delivery: the files Stage 8 runs, with no label column. val_normal goes here too:
+    # Stage 5 runs the agent on it, and Stage 6 sets the threshold from its scores.
     (ROLES / "delivery").mkdir(parents=True, exist_ok=True)
     full = PREPARED / "full"
     chunks = [p for p in sorted(full.glob("tep_full_chunk_*.csv")) if not p.stem.endswith("_labels")]

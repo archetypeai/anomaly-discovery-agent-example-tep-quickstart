@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Stage 5 -- promote the best trial and test it once with the Evals API.
+"""Stage 7 -- test the agent once with the Evals API, at the operating point Stage 6 set.
 
-    python3 fit/test.py                  # best trial across fit/optimize.py's runs, on slices 02-04
-    python3 fit/test.py --trial otr_...  # a specific trial of the best run
+    python3 fit/test.py                  # Stage 6's blueprint, on slices 02-04
     python3 fit/test.py --pieces 2       # 6 evals of half a slice, 3 at a time, pooled (the free trial's default)
 
-The promoted blueprint carries the detector Optimize fitted on the library and
-pins the trial's values. One eval scores it on the test role (eval slices 02-04,
-never used for a choice) against the `label` column, at the trial's own
-threshold and stride, with predictions.
+Stage 6's blueprint carries the detector, the values of Stage 4's best trial and the
+threshold chosen for the false-alarm budget. One eval scores it on the test role
+(eval slices 02-04, never used for a choice) against the `label` column, at that
+threshold and the trial's stride, with predictions.
 
 With the predictions downloaded, this script pairs each one with its window's
 last row in the slice (windows tile each file from row 0 at `step_size`;
@@ -42,44 +41,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 from atai import (COLUMN, OUT, REPO, ROLES, agents_base, aggregate, api_base, example, free_trial, load_dotenv,
                   load_state, log, manifest, request, save_state, state_path, upload_all, wait)
-
-
-def best_run(opt_state: dict) -> str:
-    """The optimization whose best trial scores highest, across fit/optimize.py's runs."""
-    best = None
-    for r in opt_state.get("runs", []):
-        opt = request("GET", f"{agents_base()}/optimizations/{r['optimization']}")
-        value = (opt.get("best_trial") or {}).get("objective_value")
-        log(f"{opt['id']}: {opt['status']}, best {value}")
-        if opt["status"] == "completed" and value is not None and (best is None or value > best[1]):
-            best = (opt["id"], value)
-    if not best:
-        raise SystemExit("no completed optimization with a scored trial: run fit/optimize.py")
-    return best[0]
-
-
-def promote(opt_id: str, trial_id: str | None, key: str | None = None) -> dict:
-    opt = request("GET", f"{agents_base()}/optimizations/{opt_id}")
-    trials = request("GET", f"{agents_base()}/optimizations/{opt_id}/trials?limit=1000")["data"]
-    tid = trial_id or opt.get("best_trial_id")
-    trial = next((t for t in trials if t["id"] == tid), None)
-    if not trial or trial["status"] != "completed":
-        raise SystemExit(f"trial {tid} of {opt_id} is not a completed trial")
-    vals = {**opt["overrides"]["values"], **trial["trial_values"]["values"]}
-    if trial.get("promoted_blueprint"):
-        bp = trial["promoted_blueprint"]
-        log(f"{tid} already promoted -> {bp['blueprint_key']} ({bp['id']})")
-        return {"id": bp["id"], "key": bp["blueprint_key"], "trial": tid, "values": vals}
-    url = f"{agents_base()}/optimizations/{opt_id}/trials/{tid}/promote"
-    body = {
-        "name": f"AD TEP quickstart (w {vals['window_size']}, step {vals['step_size']}, k {vals['n_neighbors']}, "
-                f"{vals['metric']}, PCA {vals['pca_components']}, threshold {vals['threshold']:.3f})",
-        "description": f"Promoted from {opt_id}; detector fitted on the 40 fault-free reference sims."}
-    # The platform's key unless one is asked for: <base key>-<trial id>, so
-    # ad-tep-qs-otr_... (fit/atai.py's BASE_KEY). Choosing one can take the admin role.
-    bp = request("POST", url, body={**body, "blueprint_key": key} if key else body)
-    log(f"promoted {tid} -> {bp['blueprint_key']} ({bp['id']})")
-    return {"id": bp["id"], "key": bp["blueprint_key"], "trial": tid, "values": vals}
 
 
 def windows(sidecar, window: int, step: int) -> list:
@@ -207,9 +168,6 @@ def report(r: dict) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--optimization", help="default: the best of fit/out/optimize_state.json's runs")
-    ap.add_argument("--trial", help="default: the optimization's best trial")
-    ap.add_argument("--blueprint-key", help="promote under this key (needs the admin role outside projects); default: the platform's, <blueprint>-otr_<trial id>")
     ap.add_argument("--pieces", type=int, help="cut each test slice into K evals (default 1; 2 on the free trial)")
     ap.add_argument("--parallel", type=int, default=3, help="evals at once with --pieces (the free trial runs 3)")
     args = ap.parse_args()
@@ -223,11 +181,14 @@ def main() -> int:
     STATE = state_path("test")
     state = load_state(STATE)
     save = lambda: save_state(STATE, state)  # noqa: E731
-    if "blueprint" not in state:
-        opt_id = args.optimization or best_run(load_state(state_path("optimize")))
-        state["optimization"] = opt_id
-        state["blueprint"] = promote(opt_id, args.trial, args.blueprint_key)
-        save()
+    op = load_state(state_path("operating_point"))
+    if "blueprint" not in op:
+        raise SystemExit("no operating point: run fit/operating_point.py first")
+    if state.get("blueprint", op["blueprint"])["id"] != op["blueprint"]["id"]:
+        raise SystemExit(f"{STATE} tested {state['blueprint']['key']}, not Stage 6's {op['blueprint']['key']}: "
+                         f"move it aside to test again")
+    state.update(blueprint=op["blueprint"], optimization=op["optimization"])
+    save()
 
     v = state["blueprint"]["values"]
     files = [{"file": ROLES / f["file"], "labels": ROLES / f["labels"]} for f in m["test"]]
@@ -279,6 +240,7 @@ def main() -> int:
          "optimization": state["optimization"], **r}
     (OUT / "test.json").write_text(json.dumps(r, indent=1))
     report(r)
+    print("\nnext: python3 fit/deliver.py")
     return 0
 
 

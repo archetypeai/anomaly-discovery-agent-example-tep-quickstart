@@ -4,7 +4,7 @@ How this quickstart moved from bundles and instances to **projects, packages,
 deployments and sessions**, and what to watch for if you move your own scripts.
 Everything below was run end to end on production on 2026-11-12 with a member key
 in a new project, and earlier with an org-admin key: the scripts make no admin-only
-call (see 6 below), and every run reproduced the same scores, Stages 4-9 and the app.
+call (see 6 below), and every run reproduced the same scores, Stages 4-11 and the app.
 
 `/api/agents/bundles` and `/api/agents/instances` are removed: production answers
 404 for them. Move to the calls below. A deployment serves the new calls when
@@ -136,8 +136,8 @@ Statuses: package `building → ready | failed`; deployment `deploying → ready
    AUROC are within half a point of step 1; delays are timed in 24-minute steps.
 
 4. **Serving still sets its own cadence.** A `/query` carries one whole window,
-   and the client chooses which windows to send. Stage 8 replays at the
-   blueprint's step, so its windows are Stage 6's, one for one. A query holding
+   and the client chooses which windows to send. Stage 10 replays at the
+   blueprint's step, so its windows are Stage 8's, one for one. A query holding
    several windows gets them at the blueprint's step.
 
 5. **Turning embeddings on needs its own blueprint.** With `output_embeddings` on,
@@ -190,11 +190,13 @@ Statuses: package `building → ready | failed`; deployment `deploying → ready
 | Stage | Measure | Lifecycle 2.0, step 8 | Bundles, step-1 delivery |
 |---|---|---|---|
 | 4 | validation macro-F1, k 5 / k 10 | 0.8547 / 0.8540 | 0.8547 / 0.8540 |
-| 5 | test macro-F1 | 0.7331 | 0.7331 |
-| 7 | detection / false alarms / AUROC | 78.5% / 2.11% / 0.903 | 78.0% / 1.41% / 0.901 |
-| 8 | served against batch | 230/230, median 821 ms | every label and score, at step 1 |
+| 7 | test macro-F1 | 0.7331 | 0.7331 |
+| 9 | detection / false alarms / AUROC | 78.5% / 2.11% / 0.903 | 78.0% / 1.41% / 0.901 |
+| 10 | served against batch | 230/230, median 821 ms | every label and score, at step 1 |
 
-The optimization, the test and the delivery's headline are unchanged by the move;
+Both columns are at the thresholds used before Stage 6 set an operating point: the
+trial's 1.215 for the test, one set to 1% of `val_normal`'s windows (1.219) for the
+delivery. The optimization, the test and the delivery's headline are unchanged by the move;
 the false-alarm rate differs because the delivery is now scored at step 8, with
 8 times fewer normal windows to set and check the threshold on.
 

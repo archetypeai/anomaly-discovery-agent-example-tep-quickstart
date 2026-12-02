@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 7 — score downloaded AD outputs against the TEP labels. Offline.
+"""Stage 9 — score downloaded AD outputs against the TEP labels. Offline.
 
     python3 fit/evaluate_detection.py \
         --platform-output eval_out/ad-output-eval_slice_02.csv \
@@ -13,7 +13,7 @@ drops INVALID windows (seams), joins each window to the label of its END row,
 and reports — per IDV, pooled over slices —
 
     detection rate    fraction of post-onset windows over the threshold
-    sims detected     runs with a sustained crossing (`--sustain` consecutive)
+    sims detected     runs with a sustained crossing (`--windows-in-a-row` consecutive)
     delay             hours from fault onset to that first sustained crossing
     AUROC             fault windows vs every normal window, threshold-free
 
@@ -74,7 +74,7 @@ def main() -> int:
     ap.add_argument("--threshold", type=float, default=None,
                     help="the detector's own threshold (from the artifact / fit record)")
     ap.add_argument("--far", type=float, default=0.01)
-    ap.add_argument("--sustain", type=int, default=3)
+    ap.add_argument("--windows-in-a-row", "--sustain", dest="sustain", type=int, default=3)
     ap.add_argument("--baseline", type=Path, default=None,
                     help="fit/out/baseline_pca.json (default) for the side-by-side")
     ap.add_argument("--out", type=Path, default=None,
@@ -108,7 +108,7 @@ def main() -> int:
             print(f"{args.val_output.name}: {len(vscore):,} windows, {vinv} invalid; FAR at "
                   f"threshold {args.threshold} = {val_far*100:.2f}%; threshold for "
                   f"{args.far:.0%} FAR = {cal:.3f}")
-        # A detector whose baked-in threshold IS the calibrated one (Stage 5) would print
+        # A detector whose baked-in threshold IS the calibrated one (Stage 6) would print
         # the same table twice; report the second only when it differs.
         if abs(cal - args.threshold) > 1e-3:
             runs["calibrated"] = cal
@@ -128,8 +128,8 @@ def main() -> int:
         if not args.quiet:
             print()
             print(format_table(pooled, baseline=base,
-                               title=f"=== AD agent — {label} threshold {thr:.3f}, "
-                                     f"sustain {args.sustain}"
+                               title=f"=== AD agent — {'its own' if label == 'artifact' else label} threshold {thr:.3f}, "
+                                     f"{args.sustain} windows in a row"
                                      + ("  |  PCA bar at its calibrated threshold" if base else "") + " ==="))
 
     out = args.out or REPO / "eval_out" / "evaluation.json"

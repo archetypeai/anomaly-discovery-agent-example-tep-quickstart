@@ -2,9 +2,9 @@
  * Replays one Tennessee Eastman simulation onto the local broker as if the
  * plant were running now.
  *
- * The quickstart's copy replays the DELIVERY runs (Stage 6's 4 files, 84 runs:
+ * The quickstart's copy replays the DELIVERY runs (Stage 8's 4 files, 84 runs:
  * the "ongoing operation" the agent was delivered to), from data/prepared/full/,
- * so every served window can be checked against Stage 6's batch output.
+ * so every served window can be checked against Stage 8's batch output.
  *
  * The agent is scripts/serving-bridge.js, which answers an admin API
  * (/status, /reset, /start) on :9100. The detector's facts are read from
@@ -68,7 +68,7 @@ import { REPO, loadEnv } from './common.js';
 // reaches both.
 loadEnv();
 const PREPARED = process.env.PREPARED_DIR ?? path.join(REPO, 'data', 'prepared');
-/** Stage 6's delivery files: 4 chunks of 21 runs each, with label sidecars. */
+/** Stage 8's delivery files: 4 chunks of 21 runs each, with label sidecars. */
 const RUNS_DIR = path.join(PREPARED, 'full');
 
 const args = Object.fromEntries(
@@ -167,7 +167,7 @@ if (!REGISTRY.length) {
  * Read rather than hardcoded. The panel that shows these is proof-of-life for a
  * room that wants to know the agent is real, and a hand-typed "LOF k=20" beside
  * a detector fitted at k=5 is worse than showing nothing. The fitted values come
- * from Stage 5's record, and the stride is the blueprint's own `step_size`:
+ * from Stage 6's record, and the stride is the blueprint's own `step_size`:
  * the example uses the optimized step throughout.
  */
 function agentConfig() {

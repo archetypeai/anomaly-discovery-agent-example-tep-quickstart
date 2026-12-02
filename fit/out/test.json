@@ -1,13 +1,17 @@
 {
  "evals": [
-  "evl_6b10vwhgzs80wbzbf20kkncdwf"
+  "evl_2d43raf5ke8wfr4jh5bxr7mpj1"
  ],
  "pieces": 1,
  "blueprint": {
-  "id": "blp_5e2zgkthvg8tm9d49pvs3h9e7v",
-  "key": "ad-tep-qs-otr_7qhj0wyyf68g98zfmvpa3jadav",
-  "trial": "otr_7qhj0wyyf68g98zfmvpa3jadav",
+  "id": "blp_5691y0v9je95n9tmvawz3bh9kd",
+  "key": "ad-tep-qs-otr_7ejs59jvxw8rzss9hk8b9bcgzm",
+  "trial": "otr_7ejs59jvxw8rzss9hk8b9bcgzm",
   "values": {
+   "metric": "l2",
+   "step_size": 8,
+   "threshold": 1.189,
+   "window_size": 48,
    "data_columns": [
     "xmeas_1",
     "xmeas_2",
@@ -43,35 +47,31 @@
     "xmv_10",
     "xmv_11"
    ],
+   "output_score": true,
    "feature_names": [
     "std",
     "range",
     "slope",
     "median"
    ],
-   "metric": "l2",
-   "output_score": true,
    "pca_components": 16,
-   "step_size": 8,
-   "threshold": 1.215,
    "timestamp_column": "timestamp",
-   "window_size": 48,
    "n_neighbors": 5
   }
  },
- "optimization": "opt_0gm5qjf93g85aaxrn4kkxfzz16",
+ "optimization": "opt_17h4rhhn828f9snxkdaf4w65sz",
  "platform": {
-  "accuracy": 0.7802518223989396,
-  "detection_precision": 0.9919457397202205,
-  "detection_recall": 0.78,
-  "foreground_macro_f1": 0.8732972569509236,
-  "macro_f1": 0.7330631667858745
+  "accuracy": 0.7876739562624254,
+  "detection_precision": 0.989375,
+  "detection_recall": 0.7915,
+  "foreground_macro_f1": 0.8794444444444444,
+  "macro_f1": 0.7389703425229741
  },
  "confusion": {
-  "tp": 4680,
-  "fn": 1320,
-  "fp": 38,
-  "tn": 1207
+  "tp": 4749,
+  "fn": 1251,
+  "fp": 51,
+  "tn": 1194
  },
  "abstained": 300,
  "detection_by_idv": {
@@ -84,7 +84,7 @@
    "windows": 300
   },
   "idv_03": {
-   "flagged": 3,
+   "flagged": 10,
    "windows": 300
   },
   "idv_04": {
@@ -108,15 +108,15 @@
    "windows": 300
   },
   "idv_09": {
-   "flagged": 3,
+   "flagged": 6,
    "windows": 300
   },
   "idv_10": {
-   "flagged": 146,
+   "flagged": 165,
    "windows": 300
   },
   "idv_11": {
-   "flagged": 297,
+   "flagged": 298,
    "windows": 300
   },
   "idv_12": {
@@ -124,7 +124,7 @@
    "windows": 300
   },
   "idv_13": {
-   "flagged": 285,
+   "flagged": 286,
    "windows": 300
   },
   "idv_14": {
@@ -132,11 +132,11 @@
    "windows": 300
   },
   "idv_15": {
-   "flagged": 4,
+   "flagged": 12,
    "windows": 300
   },
   "idv_16": {
-   "flagged": 105,
+   "flagged": 131,
    "windows": 300
   },
   "idv_17": {
@@ -148,17 +148,17 @@
    "windows": 300
   },
   "idv_19": {
-   "flagged": 295,
+   "flagged": 297,
    "windows": 300
   },
   "idv_20": {
-   "flagged": 289,
+   "flagged": 291,
    "windows": 300
   }
  },
  "false_alarms": {
   "fault-free run": {
-   "flagged": 18,
+   "flagged": 31,
    "windows": 345
   },
   "faulty runs, first 8 h": {

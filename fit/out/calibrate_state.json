@@ -1,0 +1,63 @@
+{
+ "endpoint": "https://platform.u1.archetypeai.app/api",
+ "optimization": "opt_5kxfwd52px9a69srfv448xpynk",
+ "blueprint": {
+  "id": "blp_5peqh0agbm8g6tb83ccx9gr113",
+  "key": "ad-tep-qs-otr_528gkfrn3r8d2bc7sbdpg18wkg",
+  "trial": "otr_528gkfrn3r8d2bc7sbdpg18wkg",
+  "values": {
+   "metric": "l2",
+   "step_size": 8,
+   "threshold": 1.215,
+   "window_size": 48,
+   "data_columns": [
+    "xmeas_1",
+    "xmeas_2",
+    "xmeas_3",
+    "xmeas_4",
+    "xmeas_5",
+    "xmeas_6",
+    "xmeas_7",
+    "xmeas_8",
+    "xmeas_9",
+    "xmeas_10",
+    "xmeas_11",
+    "xmeas_12",
+    "xmeas_13",
+    "xmeas_14",
+    "xmeas_15",
+    "xmeas_16",
+    "xmeas_17",
+    "xmeas_18",
+    "xmeas_19",
+    "xmeas_20",
+    "xmeas_21",
+    "xmeas_22",
+    "xmv_1",
+    "xmv_2",
+    "xmv_3",
+    "xmv_4",
+    "xmv_5",
+    "xmv_6",
+    "xmv_7",
+    "xmv_8",
+    "xmv_9",
+    "xmv_10",
+    "xmv_11"
+   ],
+   "output_score": true,
+   "feature_names": [
+    "std",
+    "range",
+    "slope",
+    "median"
+   ],
+   "pca_components": 16,
+   "timestamp_column": "timestamp",
+   "n_neighbors": 5
+  }
+ },
+ "package": "pkg_6s336hedqn8vjtt7ndp7q7aqn4",
+ "deployment": "dpl_269g0ppqdr8m49f1z01yqvqxh4",
+ "session": "ses_5jy8yvjmaw8nzvzce1zqa67w7c"
+}

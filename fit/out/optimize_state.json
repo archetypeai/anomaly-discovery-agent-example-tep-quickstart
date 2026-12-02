@@ -2,9 +2,9 @@
  "endpoint": "https://platform.u1.archetypeai.app/api",
  "runs": [
   {
-   "optimization": "opt_0gm5qjf93g85aaxrn4kkxfzz16",
+   "optimization": "opt_5kxfwd52px9a69srfv448xpynk",
    "request": {
-    "name": "ad-tep 20261112T141014Z",
+    "name": "ad-tep 20261202T171532Z",
     "blueprint_id": "blp_3zmwknmhxe8vs9cgq0a931h87s",
     "primary": "anomaly.macro_f1",
     "overrides": {

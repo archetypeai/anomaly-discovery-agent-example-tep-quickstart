@@ -1,5 +1,5 @@
 {
- "blueprint": "ad-tep-qs-otr_7qhj0wyyf68g98zfmvpa3jadav",
+ "blueprint": "ad-tep-qs-otr_7ejs59jvxw8rzss9hk8b9bcgzm",
  "file": "full_chunk_001",
  "step_size": 8,
  "runs": [
@@ -29,12 +29,12 @@
  "queries": 230,
  "same_label": 230,
  "same_score": 230,
- "max_score_rel_diff": 1.6555999600487148e-05,
+ "max_score_rel_diff": 1.8170027482611317e-07,
  "invalid": 0,
  "latency_ms": {
-  "median": 821,
-  "p95": 1793,
-  "max": 1902
+  "median": 234,
+  "p95": 251,
+  "max": 648
  },
- "replay_seconds": 235.9
+ "replay_seconds": 60.5
 }
