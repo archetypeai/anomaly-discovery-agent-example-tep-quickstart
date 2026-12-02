@@ -1,15 +1,15 @@
 # AD TEP Monitor, served from the platform
 
-A live monitoring workbench for the quickstart's agent. Stage 6's delivery runs are
+A live monitoring workbench for the quickstart's agent. Stage 8's delivery runs are
 replayed as if the plant were running now, and every window goes to a **serving
-agent** of the detector Stage 5 promoted, on the Archetype AI platform. The answers
+agent** of the detector Stage 6 promoted, on the Archetype AI platform. The answers
 come back to a flowsheet, 33 process tags, the anomaly score and an embedding space.
 
 > **It holds a serving deployment while it runs,** and gives it back when you stop it.
 > On the free trial it takes one of the 3 jobs an account can run at once.
 
 It serves this repo's winning configuration (k 5) and replays the **delivery** runs
-(Stage 6's 4 files, 84 runs), so every served window can be checked against Stage 6's
+(Stage 8's 4 files, 84 runs), so every served window can be checked against Stage 8's
 batch output.
 
 ## Architecture
@@ -70,8 +70,8 @@ batch output.
 ## The app's blueprint: the winning configuration with embeddings on
 
 The embedding view needs each window's embeddings, and agents return them only
-when their blueprint has `output_embeddings: true`. Stages 4–8 keep it **off**:
-embeddings are 33 × 768 numbers per window, so Stage 6's outputs would grow from
+when their blueprint has `output_embeddings: true`. Stages 4–10 keep it **off**:
+embeddings are 33 × 768 numbers per window, so Stage 8's outputs would grow from
 about 100 KB a file to hundreds of MB, for a view only this app shows. A package
 runs a blueprint exactly as promoted and can't turn an output on, so the app gets
 a blueprint of its own, in the same project:
@@ -80,21 +80,21 @@ a blueprint of its own, in the same project:
 python3 fit/app_blueprint.py          # once, from the repo root: a 1-trial optimization (~5 min) and promote
 ```
 
-- **The same configuration as Stage 5's winner.** It runs a second optimization
+- **The same configuration as Stage 6's winner.** It runs a second optimization
   on the same library and validation files, with every winning value pinned
   (window, step, k, metric, PCA, threshold, features) plus
   `output_embeddings: true`, and one trial; then it promotes that trial.
 - **Promoted, not copied.** The blueprint comes from an optimization trial like
-  Stage 5's, so the platform records where it came from.
+  Stage 6's, so the platform records where it came from.
 - **A refitted detector.** The trial fits its own detector on the same library;
-  its validation scores are printed next to Stage 5's. It serves the app and
+  its validation scores are printed next to Stage 6's. It serves the app and
   `fit/library_embeddings.py`, nothing else.
-- **No admin-only call.** Registering an edited copy of Stage 5's blueprint would
+- **No admin-only call.** Registering an edited copy of Stage 6's blueprint would
   reuse its detector, but registering a blueprint takes the org-admin role;
   promoting a trial doesn't. Copying it with `output_embeddings: true` as an
   override is refused: a blueprint with a fitted detector takes no value
   override unless the detector is dropped. Without it, the bridge serves
-  Stage 5's blueprint, which has no embeddings, and says so: the app works, but
+  Stage 6's blueprint, which has no embeddings, and says so: the app works, but
   the embedding view gets no live trail.
 
 It writes `fit/out/app_blueprint_state.json`. The bridge uses that blueprint only
@@ -127,7 +127,7 @@ step.
 
 ## Run it
 
-Prerequisites: Node 20+, `brew install mosquitto`, and Stages 4–6 run on the deployment the app will serve from. In the [repo README](../README.md) this is Stage 9
+Prerequisites: Node 20+, `brew install mosquitto`, and Stages 4–8 run on the deployment the app will serve from. In the [repo README](../README.md) this is Stage 11
 (`fit/out/test_state.json` names the promoted blueprint). Then:
 
 ```sh
@@ -146,7 +146,7 @@ The platform answers a window in under a second, so the replay is paced by the
 platform: the replayer publishes a block of samples and waits for its windows.
 It asks about a window every 8 samples, the step Stage 4's optimization chose and
 every stage uses (read from `fit/out/test_state.json`, not set here): about 115
-windows and 2 minutes a run, with the same windows, scores and alarms as Stage 6's
+windows and 2 minutes a run, with the same windows, scores and alarms as Stage 8's
 delivery. A detection (3 windows over the line) spans 48 minutes of process time.
 
 ## Stop and clean up
@@ -219,7 +219,7 @@ path's (see the [repo README](../README.md)), whenever you're done with them.
 |---|---|
 | `scripts/common.js` | the repo and the two `.env` files, shared by the bridge and the replayer |
 | `scripts/serving-bridge.js` | the agent's local end: broker ↔ serving agent on the platform, and the admin API the replayer calls |
-| `scripts/replayer.js` | replays Stage 6's delivery runs one at a time, paced by the agent, at the blueprint's step |
+| `scripts/replayer.js` | replays Stage 8's delivery runs one at a time, paced by the agent, at the blueprint's step |
 | `scripts/run-broker.sh`, `scripts/stop.sh`, `mosquitto/` | the broker on 1890 / 9008, and stopping everything (matched by `--app=tep-serving`, so other demos are left alone) |
 | `static/detector-view.{json,bin}` | the recomputed reference cloud and projection, from `fit/library_embeddings.py` |
 | `src/` | the SvelteKit workbench on the Archetype AI design system (0.19: the labs Menubar, Pane captions in its `Label`, segmented Tabs, Table, Progress) |

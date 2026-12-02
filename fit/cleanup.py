@@ -6,15 +6,17 @@
 
 It starts from the packages the stages recorded in fit/out/:
 
-  Stage 8   fit/serve.py's, if it was killed before it could delete them
+  Stage 10  fit/serve.py's, if it was killed before it could delete them
             (serve_state.json).
-  Stage 9   the serving bridge's, if app-serving/ was killed before it could
+  Stage 11  the serving bridge's, if app-serving/ was killed before it could
             delete them (app_serving_state.json): a serving deployment holds a
             worker until it is stopped. And fit/library_embeddings.py's
             (library_state.json; the embeddings are already on disk).
-  Stage 7   fit/threshold_blueprint.py's check (threshold_state.json).
-  Stage 6   the delivery's (deliver_state.json). Its outputs are already in
+  Stage 8   the delivery's (deliver_state.json). Its outputs are already in
             eval_out/delivery/.
+  Stage 6   fit/operating_point.py's check (operating_point_state.json).
+  Stage 5   fit/calibrate.py's run on val_normal (calibrate_state.json). Its
+            output is already in eval_out/calibration/.
 
 For each package it lists the package's deployments and their sessions, so a
 session or deployment a stage never got to record is found too. Sessions go
@@ -23,9 +25,9 @@ session still going is cancelled and a deployment still up is stopped before
 it is deleted, and an id already gone counts as done. Progress goes to
 fit/out/cleanup_state.json, so a rerun picks up where it stopped.
 
-What stays: the project, its copy of `ad`, the promoted blueprint, and the
-optimization and eval the README cites; fit/app_blueprint.py's and
-fit/threshold_blueprint.py's blueprints and optimizations too. After a cleanup, rerunning fit/deliver.py needs
+What stays: the project, its copy of `ad`, the promoted blueprints (Stage 5's
+and Stage 6's), and the optimizations and eval the README cites;
+fit/app_blueprint.py's blueprint and optimization too. After a cleanup, rerunning fit/deliver.py needs
 fit/out/deliver_state.json moved aside, since its package is gone.
 """
 from __future__ import annotations
@@ -61,8 +63,8 @@ def main() -> int:
     args = ap.parse_args()
     load_dotenv()
 
-    states = {"serve": "Stage 8", "app_serving": "Stage 9", "library": "Stage 9", "threshold": "Stage 7",
-              "deliver": "Stage 6"}
+    states = {"serve": "Stage 10", "app_serving": "Stage 11", "library": "Stage 11", "deliver": "Stage 8",
+              "operating_point": "Stage 6", "calibrate": "Stage 5"}
     targets = []                                   # (stage, kind, id), each before what it holds
     for name, stage in states.items():
         pkg = load_state(state_path(name)).get("package")
@@ -77,13 +79,16 @@ def main() -> int:
     done = load_state(done_path)
     gone = set(done.get("deleted", []))
     todo = [t for t in targets if t[2] not in gone]
-    for stage in ("Stage 9", "Stage 8", "Stage 7", "Stage 6"):
+    for stage in ("Stage 11", "Stage 10", "Stage 8", "Stage 6", "Stage 5"):
         mine = [t for t in todo if t[0] == stage]
         print(f"{stage}: " + ", ".join(f"{sum(t[1] == kind for t in mine)} {kind}" for kind in URLS) + " to delete")
     test = load_state(state_path("test"))
     if test.get("blueprint"):
-        print(f"stays: blueprint {test['blueprint']['key']}, optimization {test.get('optimization')} "
-              f"and eval(s) {', '.join(test.get('evals') or [test.get('eval')])}, and the project with its copy of `ad`")
+        kept = [f"{b['blueprint']['key']} ({stage})" for b, stage in
+                ((load_state(state_path("calibrate")), "Stage 5"), (test, "Stages 6-7"),
+                 (load_state(state_path("app_blueprint")), "Stage 11")) if b.get("blueprint")]
+        print(f"stays: blueprints {', '.join(kept)}, optimizations, eval(s) "
+              f"{', '.join(test.get('evals') or [test.get('eval')])}, and the project with its copy of `ad`")
     if not args.yes:
         print("\nnothing deleted: rerun with --yes")
         return 0

@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Stage 6 -- deliver: run the promoted blueprint in batch over files with no labels.
+"""Stage 8 -- deliver: run the tested agent in batch over files with no labels.
 
     python3 fit/deliver.py
     python3 fit/deliver.py --parallel 3   # 3 sessions at once (the free trial's default)
 
-A package of fit/test.py's promoted blueprint, which already holds the detector
-and every value the trial pinned, `output_score` included. A package adds nothing
+A package of the blueprint Stage 6 pinned and Stage 7 tested, which already holds
+the detector, the operating point's threshold and every value the trial pinned,
+`output_score` included. A package adds nothing
 (it has no values), so delivery runs at the trial's own step 8, the step Optimize
 chose and the eval scored: one score every 8 samples (24 minutes). The package is
-deployed as `batch`, and a session on that deployment runs over each delivery
-chunk and val_normal, all five at once. The inputs are data/roles/delivery/, which carry no label column: the labels
-stay in data/roles/labels/ until Stage 7 reads them.
-
-val_normal (ten fault-free runs from the validation role) is delivered too:
-Stage 7 sets the 1%-false-alarm threshold from its scores.
+deployed as `batch`, and a session on that deployment runs over each of the 4
+delivery chunks, all at once. The inputs are data/roles/delivery/, which carry no
+label column: the labels stay in data/roles/labels/ until Stage 9 reads them.
+(val_normal, also in data/roles/delivery/, was Stage 5's; it is not delivered again.)
 
 Writes eval_out/delivery/ad-output-*.csv and fit/out/deliver_state.json (resume:
 finished outputs are skipped, started sessions are polled, not started again).
@@ -48,7 +47,7 @@ def main() -> int:
     m = manifest()
     test = load_state(state_path("test"))
     if "blueprint" not in test:
-        raise SystemExit("no promoted blueprint: run fit/test.py first")
+        raise SystemExit("no tested agent: run fit/test.py first")
     bp = test["blueprint"]
     STATE = state_path("deliver")
     state = load_state(STATE)
@@ -75,7 +74,7 @@ def main() -> int:
         log(f"batch deployment {dpl['id']}")
         deployment_ready(dpl["id"])
 
-    files = [REPO / "data" / "roles" / f["file"] for f in m["delivery"]]
+    files = [REPO / "data" / "roles" / f["file"] for f in m["delivery"] if "val_normal" not in f["file"]]
     if not files:
         raise SystemExit("no delivery files in the manifest: run prep/build_roles.py")
     OUT.mkdir(parents=True, exist_ok=True)

@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Stage 8 -- serve: the promoted detector answering over /query, checked against Stage 6.
+"""Stage 10 -- serve: the promoted detector answering over /query, checked against Stage 8.
 
     python3 fit/serve.py                          # delivery file 1's fault-free run and IDV 5 (~3 min)
     python3 fit/serve.py --faults idv_01 idv_19   # other runs of the file
     python3 fit/serve.py --file full_chunk_002    # another delivery file
     python3 fit/serve.py --faults all             # all 21 runs of the file (~30 min)
 
-Stage 6 delivered the detector in batch: a session per file, the output read
+Stage 8 delivered the detector in batch: a session per file, the output read
 when the session is done. Serving keeps an agent loaded and answers a window in one
 round trip, as a plant historian would ask it every 24 minutes (8 samples) for
 the latest 48 samples. This replays delivery runs that way and checks every answer against
-Stage 6's batch output for the same window:
+Stage 8's batch output for the same window:
 
   1. a package of fit/test.py's promoted blueprint, as it is. A package carries
      no values, so the agent runs at the blueprint's own step;
   2. that package deployed as `serving` (the agent placed on a worker and
      loaded), and a session opened on the deployment to query it;
   3. each run replayed at the blueprint's step, the one Optimize chose and
-     Stage 6 delivered at: a query every `step_size` samples holding the latest
+     Stage 8 delivered at: a query every `step_size` samples holding the latest
      `window_size` (`--windows-per-query N` sends N windows at once);
-  4. every answer against Stage 6: `predicted_label`, and `anomaly_score` to
+  4. every answer against Stage 8: `predicted_label`, and `anomaly_score` to
      within 1e-4 relative (served and batch differ by ~1e-5, float32 noise);
-     the first sustained alarm (3 consecutive anomaly windows) of each run,
-     served and batch;
+     the first sustained alarm (Stage 6's windows in a row, 3 by default, all
+     labelled anomaly) of each run, served and batch;
   5. the session cancelled, the deployment stopped, and all three deleted, however it went
      (Ctrl-C, SIGTERM and SIGHUP included; a second signal waits for it).
      Their ids are kept in fit/out/serve_state.json until then, so if the
@@ -49,7 +49,7 @@ from ad_api import (create_package, deploy, deployment_ready, end_deployment, en
 MODEL = "tep-ad"                 # the name a query gives in `model`
 ONSET = 160                      # TEP's 48-hour runs: the fault starts after sample 160 (8 h)
 SAMPLE_H = 3 / 60
-SUSTAIN = 3
+SUSTAIN = 3                      # Stage 6's windows in a row, read in main() once .env is loaded
 OUT = REPO / "eval_out" / "serving"
 
 
@@ -71,7 +71,7 @@ def main() -> int:
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--file", default="full_chunk_001", help="a delivery file Stage 6 delivered")
+    ap.add_argument("--file", default="full_chunk_001", help="a delivery file Stage 8 delivered")
     ap.add_argument("--faults", nargs="+", default=["idv_00", "idv_05"],
                     help="the file's runs to replay, by fault id (idv_00 = fault-free); `all` for every run")
     ap.add_argument("--windows-per-query", type=int, default=1, help="1 = live, one window per step (default); up to 16")
@@ -79,6 +79,8 @@ def main() -> int:
     args = ap.parse_args()
 
     load_dotenv()
+    global SUSTAIN
+    SUSTAIN = int(load_state(state_path("operating_point")).get("sustain", SUSTAIN))
     bp = load_state(state_path("test")).get("blueprint") or sys.exit("no promoted blueprint: run fit/test.py")
     channels, window = bp["values"]["data_columns"], bp["values"]["window_size"]
     step = int(bp["values"]["step_size"])
@@ -86,7 +88,7 @@ def main() -> int:
     labels = pd.read_csv(REPO / "data" / "prepared" / "full" / f"tep_{args.file}_labels.csv")
     batch = pd.read_csv(REPO / "eval_out" / "delivery" / f"ad-output-{args.file}.csv")
     if len(batch) != (len(data) - window) // step + 1:
-        sys.exit(f"{args.file}: Stage 6's output has {len(batch)} windows, "
+        sys.exit(f"{args.file}: Stage 8's output has {len(batch)} windows, "
                  f"expected {(len(data) - window) // step + 1} at step {step}")
 
     # Batch windows start at rows 0, step, 2*step, ... of the file; a run replays the ones inside it.
@@ -111,7 +113,7 @@ def main() -> int:
     served, latency = {}, []
     t_start = time.time()
     try:
-        state["package"] = create_package(bp["id"], "TEP Stage 8")["id"]
+        state["package"] = create_package(bp["id"], "TEP Stage 10")["id"]
         save_state(live, state)
         package_ready(state["package"])
         state["deployment"] = deploy(state["package"], "serving")["id"]
@@ -200,8 +202,8 @@ def main() -> int:
                "replay_seconds": round(elapsed, 1)}
     stem.with_suffix(".json").write_text(json.dumps(summary, indent=1))
 
-    print(f"\nStage 8: {len(df):,} windows of {len(runs)} run(s) served in {len(latency):,} queries, {elapsed:.0f} s")
-    print(f"  against Stage 6 (batch): predicted_label identical in {summary['same_label']:,}/{len(df):,}, "
+    print(f"\nStage 10: {len(df):,} windows of {len(runs)} run(s) served in {len(latency):,} queries, {elapsed:.0f} s")
+    print(f"  against Stage 8 (batch): predicted_label identical in {summary['same_label']:,}/{len(df):,}, "
           f"anomaly_score within 1e-4 in {summary['same_score']:,}/{len(df):,} "
           f"(max relative difference {summary['max_score_rel_diff']:.1e}); invalid {summary['invalid']}")
     print(f"  latency per query: median {summary['latency_ms']['median']} ms, "

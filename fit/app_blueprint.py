@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Stage 9, once -- a blueprint for app-serving: the winning configuration, embeddings on.
+"""Stage 11, once -- a blueprint for app-serving: the winning configuration, embeddings on.
 
     python3 fit/app_blueprint.py        # one 1-trial optimization (~5 min), then promote
 
-A package runs a blueprint exactly as promoted, and Stage 5's blueprint has
+A package runs a blueprint exactly as promoted, and Stage 6's blueprint has
 `output_embeddings: false`, so its agents return no embeddings and the app's
 embedding view gets no live trail. A package takes no values, so an output
 is turned on where values are pinned: a second optimization that pins every value
-of Stage 5's winning trial (window, step, k, metric, PCA, threshold, features)
+of Stage 6's winning trial (window, step, k, metric, PCA, threshold, features)
 plus `output_embeddings: true`, on the same library and validation files, with
 one trial. Promoting that trial gives a blueprint that is the winning
 configuration with embeddings on, promoted like any other (no copied
@@ -15,7 +15,7 @@ document), which the bridge and fit/library_embeddings.py package.
 
 The trial refits the detector, so it is a second artifact of the same
 configuration; its validation scores are printed next to the winner's, and
-fit/serve.py-style checks against Stage 6 are how to confirm it answers the same.
+fit/serve.py-style checks against Stage 8 are how to confirm it answers the same.
 
 Writes fit/out/app_blueprint_state.json (resume: an optimization already
 started is polled, a trial already promoted is reused).

@@ -1,12 +1,19 @@
 {
  "endpoint": "https://platform.u1.archetypeai.app/api",
- "source": "ad-tep-qs-otr_7qhj0wyyf68g98zfmvpa3jadav",
- "optimization": "opt_47v8drvdt790c9v2fd4j3s2haq",
+ "source": "ad-tep-qs-otr_528gkfrn3r8d2bc7sbdpg18wkg",
+ "threshold": 1.189,
+ "sustain": 3,
+ "budget_per_week": 1.0,
+ "optimization": "opt_17h4rhhn828f9snxkdaf4w65sz",
  "blueprint": {
-  "id": "blp_2agstgrfqh9hcshsag3dncswgx",
-  "key": "ad-tep-qs-otr_7zxap1vpxb8p1t6mjhgt0xhcfn",
-  "trial": "otr_7zxap1vpxb8p1t6mjhgt0xhcfn",
+  "id": "blp_5691y0v9je95n9tmvawz3bh9kd",
+  "key": "ad-tep-qs-otr_7ejs59jvxw8rzss9hk8b9bcgzm",
+  "trial": "otr_7ejs59jvxw8rzss9hk8b9bcgzm",
   "values": {
+   "metric": "l2",
+   "step_size": 8,
+   "threshold": 1.189,
+   "window_size": 48,
    "data_columns": [
     "xmeas_1",
     "xmeas_2",
@@ -42,21 +49,19 @@
     "xmv_10",
     "xmv_11"
    ],
+   "output_score": true,
    "feature_names": [
     "std",
     "range",
     "slope",
     "median"
    ],
-   "metric": "l2",
-   "output_score": true,
    "pca_components": 16,
-   "step_size": 8,
-   "threshold": 1.215,
    "timestamp_column": "timestamp",
-   "window_size": 48,
-   "n_neighbors": 5,
-   "output_embeddings": true
+   "n_neighbors": 5
   }
- }
+ },
+ "package": "pkg_00rvgq3zbp90rtdywqcfeynd57",
+ "deployment": "dpl_1n7ka3759v8jcsw6858pargk5q",
+ "session": "ses_7hyfam6n1x8cz91wpsd9d2e4rh"
 }

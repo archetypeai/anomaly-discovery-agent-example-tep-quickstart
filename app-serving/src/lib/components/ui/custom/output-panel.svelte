@@ -74,7 +74,7 @@
 	// belongs, and the affordance never changes width as the view changes.
 	const aside = $derived(
 		view === 'log'
-			? 'Detection episodes, newest first. An episode opens when three consecutive windows cross the threshold (the rule Stage 7 scores with), takes in every crossing after it, and closes when a window falls back under. A developed fault is one row; a borderline run that flaps is several.'
+			? 'Detection episodes, newest first. An episode opens when three consecutive windows cross the threshold (the rule Stage 9 scores with), takes in every crossing after it, and closes when a window falls back under. A developed fault is one row; a borderline run that flaps is several.'
 			: view === 'plant'
 				? "Six units connected in a loop, each tinted by the largest deviation among its own tags, in reference sigmas. That is INPUT deviation, not the agent's attribution: the detector scores a 48-sample window across all 33 channels jointly and says nothing about which one moved it, so a unit can glow while the score stays flat, and the score can rise with nothing glowing. It is drawn on this side because a fault in the reactor coolant shows up in the separator — the recycle carries it there — and that is a property of the plant the score alone cannot show."
 				: "The cloud is the 2,280 reference windows the promoted detector was fitted on (the 40 fault-free library runs at window 48, step 8), recomputed by running them through the promoted blueprint in batch with embeddings on, and drawn in PCA 1 and 2 of their Omega embeddings, whitened. The trail is this run through the same two axes, from the embeddings the served agent returns. The detector's own PCA is fitted on these embeddings too, but it is a registry artifact that can't be read, so this is a recomputed view, not the detector's. And the detector scores in more dimensions than two (PCA 16 plus the per-channel features): the trail leaving the cloud is evidence; the trail staying in it is not evidence of nothing."
@@ -157,7 +157,7 @@
 								not separate alarms — on a developed fault nearly every window after onset crosses.
 								<span class="text-foreground">Detected</span> is when the first
 								<em>sustained</em> detection began: three consecutive windows over the line, the
-								same rule Stages 7 and 8 score with.
+								same rule Stages 9 and 10 score with.
 								<span class="text-foreground">After onset</span> is that moment minus the fault's own
 								start, in plant time. On a fault-free run Detected stays "—" and any crossings are false
 								alarms.

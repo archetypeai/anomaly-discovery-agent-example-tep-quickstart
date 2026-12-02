@@ -12,7 +12,7 @@
  * - THE BROWSER NEVER HOLDS THE API KEY. The bridge reads it from the repo's
  *   .env and is the only thing that talks to the platform.
  * - A QUERY CARRIES THE WHOLE WINDOW. A served agent keeps nothing between
- *   queries (fit/serve.py, Stage 8), so the bridge keeps the buffer and sends the latest
+ *   queries (fit/serve.py, Stage 10), so the bridge keeps the buffer and sends the latest
  *   `window_size` samples every `step_size` samples, the blueprint's own step.
  * - THE SAME MESSAGE AS THE EDGE RUNTIME. `ad/results` gets the record the
  *   agent answered (anomaly_score, predicted_label, invalid, embedding_<tag>),
@@ -34,11 +34,11 @@
  * - THE PAGE SEES THE AGENT'S PHASE on `ad/agent` (retained): starting,
  *   waiting, running, replacing, stopped. An MQTT will clears a stale
  *   "running" if this process dies without saying so.
- * - A PACKAGE CARRIES NO VALUES, so the agent runs a blueprint exactly as promoted. Stage 5's blueprint has
+ * - A PACKAGE CARRIES NO VALUES, so the agent runs a blueprint exactly as promoted. Stage 6's blueprint has
  *   `output_embeddings: false`; fit/app_blueprint.py promotes the same
  *   configuration with embeddings on, and the bridge serves that one when it
  *   exists, so the page's embedding view gets its live trail. Without it the
- *   bridge serves Stage 5's blueprint and the trail stays empty.
+ *   bridge serves Stage 6's blueprint and the trail stays empty.
  *
  * Env (repo .env): ATAI_API_ENDPOINT, ATAI_API_KEY.
  * Env (app-serving/.env): MQTT_PORT, AGENT_PORT.

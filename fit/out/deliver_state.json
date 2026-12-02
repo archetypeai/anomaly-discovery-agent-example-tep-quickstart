@@ -1,13 +1,12 @@
 {
  "endpoint": "https://platform.u1.archetypeai.app/api",
- "blueprint": "ad-tep-qs-otr_7qhj0wyyf68g98zfmvpa3jadav",
- "package": "pkg_3f29hj2n0d9v2bfhejqke94qmn",
- "deployment": "dpl_367bbg12e69rvsbcnt7gck5rxa",
+ "blueprint": "ad-tep-qs-otr_7ejs59jvxw8rzss9hk8b9bcgzm",
+ "package": "pkg_0wpgsxgzs89vp9xyfvvt2t4q2q",
+ "deployment": "dpl_53dn4z8bsw9rpr5rrvs164xtre",
  "sessions": {
-  "tep_val_normal": "ses_230c5gyeaz8508qm6w1chsmdb6",
-  "tep_full_chunk_003": "ses_2grm0ytke99kttatka8h7j4bkr",
-  "tep_full_chunk_004": "ses_3f4c5a0nf68p1skp4ay2pma89g",
-  "tep_full_chunk_002": "ses_73qkg4e04799fask7n0hh36edz",
-  "tep_full_chunk_001": "ses_5xcex3ymve8rrbqw08th5k5xr2"
+  "tep_full_chunk_003": "ses_4eexprsk878tcr8kyfpdswy4ne",
+  "tep_full_chunk_004": "ses_616a849hqg92xaadv7grmywk64",
+  "tep_full_chunk_001": "ses_6v0v7amaw59xda51vk2fnaf7tm",
+  "tep_full_chunk_002": "ses_22x1ac9akd8jprxbejbh38v1kt"
  }
 }
