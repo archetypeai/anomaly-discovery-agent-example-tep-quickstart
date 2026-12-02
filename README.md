@@ -32,7 +32,8 @@
 | 11 | optional: **watch it live**, the delivery replayed through a serving session ([`app-serving/`](app-serving/README.md)) | ~5 min once (the app's blueprint), then ~2 min a run |
 
   About **35 minutes** end to end, 27 of them on the platform. Platform times
-  vary with load; Stages 4–10 were measured on production on 2026-12-02.
+  vary with load; Stages 4–10 were measured on production on 2026-12-02. On the free
+  trial the same day, Stages 4–8 took about 17 minutes ([below](#on-the-free-trial)).
 
 - **One configuration throughout.** Stage 4's optimization chooses the
   configuration and Stage 6 its threshold, and every later stage runs exactly
@@ -203,6 +204,22 @@ so it reads a little higher than one eval's. A queued job may already be on the
 clock: keep other jobs, `app-serving/` included, off the account while Stages 5
 to 8 run, and run `fit/library_embeddings.py` before starting `app-serving/`,
 since its serving deployment holds one of the 3 slots for as long as it runs.
+
+Measured on the free trial on 2026-12-02, beside production the same day; both gave
+the same scores, threshold and results at every stage:
+
+| stage | free trial | production |
+|---|---|---|
+| 4 Optimize | 5½ min | 6½ min |
+| 5 promote, score `val_normal` | 1 min | 2½ min |
+| 6 refit and check | 5 min | 7½ min |
+| 7 test | 2½ min (6 evals, 3 at a time) | 3½ min (1 eval) |
+| 8 deliver | 3 min (3 files, then 1) | 3 min |
+| 10 serve: median query | 824 ms | 234 ms |
+| 11 app blueprint; library view | 4 min; 10 min | 5 min; 13 min |
+
+Stage 7's macro-F1 reads 0.7401 there against 0.7390, from the 15 windows the cuts
+leave out.
 
 ## The stages
 
@@ -746,7 +763,7 @@ window; a summary).
 
 ```sh
 python3 fit/app_blueprint.py          # after each Stage 6: its configuration with embeddings on (~5 min)
-python3 fit/library_embeddings.py     # optional: the embedding view, already committed (~10–20 min)
+python3 fit/library_embeddings.py     # optional: the embedding view, already committed (~10–15 min)
 cd app-serving && npm install
 npm run dev                           # broker + serving bridge + replayer + web
 open http://localhost:5180
@@ -902,9 +919,10 @@ The numbers above are our run on production through Agent Lifecycle 2.0
 (project, packages, deployments, sessions) at step 8, on 2026-12-02, with a
 member (developer) key: no step makes an admin-only call
 (registering a blueprint, or choosing a promoted blueprint's key). `fit/out/` and
-`eval_out/` hold that run's ids and outputs; the library view in
-`app-serving/static/` is an earlier run's, as it depends only on the
-configuration. [MIGRATION.md](MIGRATION.md) covers the move from bundles and
+`eval_out/` hold that run's ids and outputs. The library view in
+`app-serving/static/` was recomputed for this configuration and threshold (1.189) on
+the free trial the same day; production gave the same 2,280 scores (0.949–1.108,
+none over 1.189). [MIGRATION.md](MIGRATION.md) covers the move from bundles and
 instances.
 
 Earlier runs (2026-11-12 and before, when the agent kept Stage 4's 1.215), with an

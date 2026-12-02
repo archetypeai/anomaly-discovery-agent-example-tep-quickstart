@@ -84,8 +84,11 @@ def main() -> int:
         print(f"{stage}: " + ", ".join(f"{sum(t[1] == kind for t in mine)} {kind}" for kind in URLS) + " to delete")
     test = load_state(state_path("test"))
     if test.get("blueprint"):
-        print(f"stays: blueprint {test['blueprint']['key']}, optimization {test.get('optimization')} "
-              f"and eval(s) {', '.join(test.get('evals') or [test.get('eval')])}, and the project with its copy of `ad`")
+        kept = [f"{b['blueprint']['key']} ({stage})" for b, stage in
+                ((load_state(state_path("calibrate")), "Stage 5"), (test, "Stages 6-7"),
+                 (load_state(state_path("app_blueprint")), "Stage 11")) if b.get("blueprint")]
+        print(f"stays: blueprints {', '.join(kept)}, optimizations, eval(s) "
+              f"{', '.join(test.get('evals') or [test.get('eval')])}, and the project with its copy of `ad`")
     if not args.yes:
         print("\nnothing deleted: rerun with --yes")
         return 0
