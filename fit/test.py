@@ -240,6 +240,7 @@ def main() -> int:
          "optimization": state["optimization"], **r}
     (OUT / "test.json").write_text(json.dumps(r, indent=1))
     report(r)
+    print("\nnext: python3 fit/deliver.py")
     return 0
 
 

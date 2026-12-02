@@ -49,7 +49,7 @@ from ad_api import (create_package, deploy, deployment_ready, end_deployment, en
 MODEL = "tep-ad"                 # the name a query gives in `model`
 ONSET = 160                      # TEP's 48-hour runs: the fault starts after sample 160 (8 h)
 SAMPLE_H = 3 / 60
-SUSTAIN = int(load_state(state_path("operating_point")).get("sustain", 3))   # Stage 6's windows in a row
+SUSTAIN = 3                      # Stage 6's windows in a row, read in main() once .env is loaded
 OUT = REPO / "eval_out" / "serving"
 
 
@@ -79,6 +79,8 @@ def main() -> int:
     args = ap.parse_args()
 
     load_dotenv()
+    global SUSTAIN
+    SUSTAIN = int(load_state(state_path("operating_point")).get("sustain", SUSTAIN))
     bp = load_state(state_path("test")).get("blueprint") or sys.exit("no promoted blueprint: run fit/test.py")
     channels, window = bp["values"]["data_columns"], bp["values"]["window_size"]
     step = int(bp["values"]["step_size"])

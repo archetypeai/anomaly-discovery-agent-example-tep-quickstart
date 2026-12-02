@@ -582,7 +582,7 @@ python3 fit/score_delivery.py
 **Expect** (ours):
 
 ```
-=== AD agent — its own threshold 1.189, sustain 3 ===
+=== AD agent — its own threshold 1.189, 3 windows in a row ===
   idv_01 step  A/C feed ratio             100.0       4/4     0.00  1.000
   …
   false-alarm rate on normal windows: 5.12%  (85 / 1,660)   sustained false alarms: 1 in 27.7 days of normal running

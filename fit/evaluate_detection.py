@@ -129,7 +129,7 @@ def main() -> int:
             print()
             print(format_table(pooled, baseline=base,
                                title=f"=== AD agent — {'its own' if label == 'artifact' else label} threshold {thr:.3f}, "
-                                     f"sustain {args.sustain}"
+                                     f"{args.sustain} windows in a row"
                                      + ("  |  PCA bar at its calibrated threshold" if base else "") + " ==="))
 
     out = args.out or REPO / "eval_out" / "evaluation.json"
