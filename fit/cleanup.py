@@ -12,6 +12,7 @@ It starts from the packages the stages recorded in fit/out/:
             delete them (app_serving_state.json): a serving deployment holds a
             worker until it is stopped. And fit/library_embeddings.py's
             (library_state.json; the embeddings are already on disk).
+  Stage 7   fit/threshold_blueprint.py's check (threshold_state.json).
   Stage 6   the delivery's (deliver_state.json). Its outputs are already in
             eval_out/delivery/.
 
@@ -23,8 +24,8 @@ it is deleted, and an id already gone counts as done. Progress goes to
 fit/out/cleanup_state.json, so a rerun picks up where it stopped.
 
 What stays: the project, its copy of `ad`, the promoted blueprint, and the
-optimization and eval the README cites; fit/app_blueprint.py's blueprint and
-optimization too. After a cleanup, rerunning fit/deliver.py needs
+optimization and eval the README cites; fit/app_blueprint.py's and
+fit/threshold_blueprint.py's blueprints and optimizations too. After a cleanup, rerunning fit/deliver.py needs
 fit/out/deliver_state.json moved aside, since its package is gone.
 """
 from __future__ import annotations
@@ -60,7 +61,8 @@ def main() -> int:
     args = ap.parse_args()
     load_dotenv()
 
-    states = {"serve": "Stage 8", "app_serving": "Stage 9", "library": "Stage 9", "deliver": "Stage 6"}
+    states = {"serve": "Stage 8", "app_serving": "Stage 9", "library": "Stage 9", "threshold": "Stage 7",
+              "deliver": "Stage 6"}
     targets = []                                   # (stage, kind, id), each before what it holds
     for name, stage in states.items():
         pkg = load_state(state_path(name)).get("package")
@@ -75,7 +77,7 @@ def main() -> int:
     done = load_state(done_path)
     gone = set(done.get("deleted", []))
     todo = [t for t in targets if t[2] not in gone]
-    for stage in ("Stage 9", "Stage 8", "Stage 6"):
+    for stage in ("Stage 9", "Stage 8", "Stage 7", "Stage 6"):
         mine = [t for t in todo if t[0] == stage]
         print(f"{stage}: " + ", ".join(f"{sum(t[1] == kind for t in mine)} {kind}" for kind in URLS) + " to delete")
     test = load_state(state_path("test"))
