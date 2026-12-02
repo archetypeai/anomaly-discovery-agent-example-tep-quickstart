@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 7 — score downloaded AD outputs against the TEP labels. Offline.
+"""Stage 9 — score downloaded AD outputs against the TEP labels. Offline.
 
     python3 fit/evaluate_detection.py \
         --platform-output eval_out/ad-output-eval_slice_02.csv \
@@ -108,7 +108,7 @@ def main() -> int:
             print(f"{args.val_output.name}: {len(vscore):,} windows, {vinv} invalid; FAR at "
                   f"threshold {args.threshold} = {val_far*100:.2f}%; threshold for "
                   f"{args.far:.0%} FAR = {cal:.3f}")
-        # A detector whose baked-in threshold IS the calibrated one (Stage 5) would print
+        # A detector whose baked-in threshold IS the calibrated one (Stage 6) would print
         # the same table twice; report the second only when it differs.
         if abs(cal - args.threshold) > 1e-3:
             runs["calibrated"] = cal
@@ -128,7 +128,7 @@ def main() -> int:
         if not args.quiet:
             print()
             print(format_table(pooled, baseline=base,
-                               title=f"=== AD agent — {label} threshold {thr:.3f}, "
+                               title=f"=== AD agent — {'its own' if label == 'artifact' else label} threshold {thr:.3f}, "
                                      f"sustain {args.sustain}"
                                      + ("  |  PCA bar at its calibrated threshold" if base else "") + " ==="))
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Stage 7 -- score the delivery against the held-back labels. Offline.
+"""Stage 9 -- score the delivery against the held-back labels, and check the budget. Offline.
 
-    python3 fit/score_delivery.py                    # 1% false alarms, 3 windows in a row
-    python3 fit/score_delivery.py --far 0.02 --sustain 4
+    python3 fit/score_delivery.py                 # at Stage 6's threshold and sustain
+    python3 fit/score_delivery.py --sustain 4     # another sustain, same threshold
 
 No API key, no network. Scores the delivery chunks' outputs per fault type
-(detection rate, runs detected, delay, AUROC) and the false-alarm rate, at two
-thresholds: the trial's own (what the agent's labels used) and one set to a --far
-false-alarm rate on val_normal's scores (1% by default).
+(detection rate, runs detected, delay, AUROC) and the false alarms, at the agent's
+own threshold: the one Stage 6 set and Stage 7 tested. Then checks the budget: the
+alarms the delivery's normal running would have rung, a week, against Stage 6's
+`--budget`.
 
 Writes eval_out/delivery/evaluation.json.
 """
@@ -25,23 +26,31 @@ OUT = REPO / "eval_out" / "delivery"
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--far", type=float, default=0.01, help="target false-alarm rate on val_normal")
-    ap.add_argument("--sustain", type=int, default=3, help="consecutive windows that make an alarm")
+    ap.add_argument("--sustain", type=int, help="windows in a row that ring an alarm (default: Stage 6's)")
     args = ap.parse_args()
-    state = REPO / "fit" / "out" / "test_state.json"
+    state = REPO / "fit" / "out" / "operating_point_state.json"
     if not state.exists():
-        raise SystemExit("no promoted blueprint: run fit/test.py first")
-    threshold = json.loads(state.read_text())["blueprint"]["values"]["threshold"]
+        raise SystemExit("no operating point: run fit/operating_point.py first")
+    op = json.loads(state.read_text())
+    sustain = args.sustain or op["sustain"]
     outputs = sorted(OUT.glob("ad-output-full_chunk_*.csv"))
-    val = OUT / "ad-output-val_normal.csv"
-    if not outputs or not val.exists():
+    if not outputs:
         raise SystemExit("no delivery outputs: run fit/deliver.py first")
     rel = lambda p: str(p.relative_to(REPO))  # noqa: E731  (no home directory in the results)
-    return subprocess.run([sys.executable, "fit/evaluate_detection.py",
-                           "--platform-output", *map(rel, outputs), "--val-output", rel(val),
-                           "--threshold", str(threshold),
-                           "--far", str(args.far), "--sustain", str(args.sustain),
-                           "--out", rel(OUT / "evaluation.json")], cwd=REPO).returncode
+    report = OUT / "evaluation.json"
+    code = subprocess.run([sys.executable, "fit/evaluate_detection.py",
+                           "--platform-output", *map(rel, outputs),
+                           "--threshold", str(op["threshold"]), "--sustain", str(sustain),
+                           "--out", rel(report)], cwd=REPO).returncode
+    if code or op.get("budget_per_week") is None:
+        return code
+    o = json.loads(report.read_text())["artifact"]["overall"]
+    per_week = o["false_alarm_events"] / o["normal_days"] * 7
+    held = per_week <= op["budget_per_week"]
+    print(f"\nbudget: {o['false_alarm_events']} false alarm(s) in {o['normal_days']:.1f} days of normal running = "
+          f"{per_week:.2f} a week, against {op['budget_per_week']:g} a week set on val_normal: "
+          + ("held" if held else "NOT held: set it on more normal running time, or raise the threshold"))
+    return 0
 
 
 if __name__ == "__main__":

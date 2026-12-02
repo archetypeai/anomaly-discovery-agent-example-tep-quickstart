@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Choose an operating point for a false-alarm budget. Offline.
+"""Stage 9, optional -- the whole trade-off between threshold and sustain, on the delivery. Offline.
 
     python3 fit/tune_threshold.py
     python3 fit/tune_threshold.py --far 0.01 0.02 --sustain 2 3 4
 
-No API key, no network. Reads Stage 6's outputs. For each target false-alarm rate it
-sets the threshold on val_normal's scores (as Stage 7 does), and for each sustain (how
-many windows in a row over it ring an alarm) it reports, on the delivery:
+No API key, no network. Reads Stage 8's outputs and Stage 5's val_normal scores. For
+each target false-alarm rate it sets the threshold on val_normal's scores, and for each
+sustain (how many windows in a row over it ring an alarm) it reports, on the delivery:
 
     window FAR        share of normal windows over the threshold
     false alarms      alarms that would have rung during normal running, and per week
     runs detected     faulty runs with an alarm at or after onset
     time to alarm     median and 90th percentile, onset to the window that rings it
 
-The delivery's labels are read, so this shows the trade-off; it does not tune on
-unseen data. On your own data, choose on validation-like data and confirm on new data.
+The delivery's labels are read, so this shows the trade-off after the fact; Stage 6
+chooses from val_normal alone, before the test.
 """
 from __future__ import annotations
 
@@ -41,16 +41,16 @@ def main() -> int:
     args = ap.parse_args()
 
     outputs = sorted(OUT.glob("ad-output-full_chunk_*.csv"))
-    val = OUT / "ad-output-val_normal.csv"
+    val = REPO / "eval_out" / "calibration" / "ad-output-val_normal.csv"
     if not outputs or not val.exists():
-        raise SystemExit("no delivery outputs: run fit/deliver.py first")
+        raise SystemExit("no delivery outputs or val_normal scores: run fit/calibrate.py and fit/deliver.py first")
     _, vscore, _ = read_output(val)
     loaded = [(load_labels(target_of(p)), *read_output(p)[:2]) for p in outputs]
     print(f"val_normal: {len(vscore):,} normal windows", end="")
-    state = REPO / "fit" / "out" / "test_state.json"   # Stage 5's; absent when you start from the shipped outputs
+    state = REPO / "fit" / "out" / "operating_point_state.json"   # Stage 6's
     if state.exists():
-        trial = json.loads(state.read_text())["blueprint"]["values"]["threshold"]
-        print(f"; the trial's threshold {trial} is a {(vscore > trial).mean():.2%} target", end="")
+        chosen = json.loads(state.read_text())["threshold"]
+        print(f"; Stage 6's threshold {chosen} is a {(vscore > chosen).mean():.2%} target", end="")
     print()
     print(f"\n  {'target':>7}{'threshold':>10}{'sustain':>8}{'window FAR':>11}"
           f"{'false alarms':>14}{'per week':>9}{'runs detected':>15}{'time to alarm h':>17}")

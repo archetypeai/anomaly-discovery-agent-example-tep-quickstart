@@ -34,6 +34,3 @@ fit/out/serve_state.json
 # Stage 5 on the free trial: the test slices cut into pieces, rebuilt by fit/test.py
 fit/out/test-pieces/
 
-# Stage 7 option: fit/threshold_blueprint.py's ids and check output, your own run's
-fit/out/threshold_state.json
-eval_out/threshold/

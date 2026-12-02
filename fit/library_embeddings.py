@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 9, once -- the reference library's embeddings, for app-serving/'s embedding view.
+"""Stage 11, once -- the reference library's embeddings, for app-serving/'s embedding view.
 
     python3 fit/app_blueprint.py             # first, once: the winning configuration with embeddings on
     python3 fit/library_embeddings.py        # 40 batch runs (~8 min), then the view

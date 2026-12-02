@@ -49,7 +49,7 @@ const RATE_WINDOW_MS = 5000;
 const MAX_TRAIL = 400;
 
 /** A detection is N consecutive windows over threshold: the same `--sustain`
- *  rule Stage 7 scores with, so the dashboard and the README agree. */
+ *  rule Stage 9 scores with, so the dashboard and the README agree. */
 const SUSTAIN = 3;
 
 /** Which plant unit each channel belongs to, for the flowsheet and the grid.

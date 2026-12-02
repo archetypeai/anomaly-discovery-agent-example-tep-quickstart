@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Stage 6 -- set the operating point for a false-alarm budget, and pin it in the agent.
+
+    python3 fit/operating_point.py --budget 1 --sustain 3     # at most 1 false alarm a week, 3 windows in a row
+    python3 fit/operating_point.py --threshold 1.200          # a threshold you chose yourself
+
+1. Choose, offline, from Stage 5's scores on val_normal alone (no faults, no
+   labels beyond "this was normal"): an alarm rings when `--sustain` windows in a
+   row score over the threshold, and the threshold is the lowest at which
+   val_normal's runs would have rung at most `--budget` alarms a week. The
+   sustain is chosen by delay, not by data: each window adds 24 minutes at step 8.
+2. Pin it. `predicted_label` comes from the blueprint's threshold, and a promoted
+   blueprint's threshold can't be changed on its own: a copy with
+   `overrides.values.threshold` is refused (400), because the fitted detector is
+   only consistent with the values it was fitted under. So a 1-trial optimization
+   pins every value of Stage 5's trial with the chosen threshold, on the same
+   library and validation files, and its trial is promoted. The detector is
+   refitted on the same data: the scores match to about 1e-5 (a near tie between
+   neighbours can move one by up to ~1e-2).
+3. Check: package the new blueprint, run it on val_normal, and compare with
+   Stage 5's output: the scores, and every label `anomaly` exactly when the score
+   is over the threshold. `--no-check` skips it.
+
+val_normal is 10 runs, about 19 days: a budget below one alarm in that time can't be
+told apart from zero, so it is set to no alarm on val_normal, and said so.
+
+Writes fit/out/operating_point_state.json (resume; for one operating point: to set
+another, move it, test_state.json and deliver_state.json aside, then rerun Stages 6 to 9) and
+eval_out/calibration/ad-output-val_normal-check.csv. fit/cleanup.py deletes the
+check's session, deployment and package; the blueprint stays.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime
+import math
+import sys
+
+import numpy as np
+
+from evaluate_detection import read_output
+from tep_common import load_labels, pool, series_metrics
+from atai import (COLUMN, NORMAL, ROLES, agents_base, aggregate, api_base, base_blueprint, example, load_dotenv,
+                  load_state, log, manifest, request, save_state, state_path, upload_all, wait)
+from ad_api import (create_package, deploy, deployment_ready, download_results, open_session,  # noqa: E402  (atai puts it on the path)
+                    package_ready, poll_session, upload_file)
+from calibrate import OUT, SOURCE
+
+CALIBRATION = OUT / "ad-output-val_normal.csv"
+CHECK = OUT / "ad-output-val_normal-check.csv"
+
+
+def alarms(labels, ts, scores, threshold: float, sustain: int) -> dict:
+    """Sustained alarms val_normal's runs would have rung, and over how long."""
+    o = pool([series_metrics(labels, ts, scores, threshold, sustain)])["overall"]
+    return {"window_rate": o["far"], "alarms": o["false_alarm_events"], "days": o["normal_days"],
+            "per_week": o["false_alarm_events"] / o["normal_days"] * 7}
+
+
+def choose(budget: float, sustain: int) -> float:
+    ts, scores, _ = read_output(CALIBRATION)
+    labels = load_labels("val_normal")
+    days = alarms(labels, ts, scores, math.inf, sustain)["days"]
+    allowed = math.floor(budget * days / 7 + 1e-9)
+    if allowed < 1:
+        log(f"val_normal covers {days:.1f} days: a budget of {budget} a week allows no alarm in that "
+            f"time, so the threshold is set to ring none on val_normal")
+    # Candidates are val_normal's own scores, rounded to 3 decimals (a threshold between
+    # two of them labels the same windows); the lowest whose alarms fit the budget.
+    cands = np.unique(np.round(scores, 3))
+    chosen = next(t for t in cands if alarms(labels, ts, scores, t, sustain)["alarms"] <= allowed)
+    print(f"\nval_normal: {len(scores):,} windows over {days:.1f} days; sustain {sustain} "
+          f"({(sustain - 1) * 24} min after the first window over); budget {budget:g} a week = "
+          f"{allowed} alarm(s) in {days:.1f} days")
+    print(f"  {'threshold':>10}{'window rate':>12}{'alarms':>8}{'per week':>9}")
+    for t in sorted({*np.quantile(scores, [0.90, 0.95, 0.98, 0.99, 0.995]).round(3), chosen}):
+        a = alarms(labels, ts, scores, t, sustain)
+        print(f"  {t:>10.3f}{a['window_rate']:>12.2%}{a['alarms']:>8}{a['per_week']:>9.2f}"
+              + ("   <- chosen" if t == chosen else ""))
+    return float(chosen)
+
+
+def rows(path) -> dict:
+    with open(path) as fh:
+        return {r["finish_timestamp"]: r for r in csv.DictReader(fh)}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--budget", type=float, default=1.0, help="false alarms a week at most (default 1)")
+    ap.add_argument("--sustain", type=int, default=3, help="windows in a row that ring an alarm (default 3)")
+    ap.add_argument("--threshold", type=float, help="set it yourself instead of from --budget")
+    ap.add_argument("--no-check", action="store_true", help="promote only; no package or session")
+    args = ap.parse_args()
+    load_dotenv()
+    cal = load_state(state_path("calibrate"))
+    if "blueprint" not in cal or not CALIBRATION.exists():
+        sys.exit("no scores on val_normal: run fit/calibrate.py first")
+    source = cal["blueprint"]
+    STATE = state_path("operating_point")
+    state = load_state(STATE)
+
+    threshold = args.threshold if args.threshold is not None else choose(args.budget, args.sustain)
+    chosen = {"source": source["key"], "threshold": threshold, "sustain": args.sustain,
+              "budget_per_week": None if args.threshold is not None else args.budget}
+    if any(k in state and state[k] != v for k, v in chosen.items()):
+        sys.exit(f"{STATE} is for threshold {state['threshold']}, sustain {state['sustain']}: to set another, "
+                 f"move it, test_state.json and deliver_state.json in fit/out/ aside, then rerun Stages 6 to 9")
+    state.update(chosen)
+
+    if "optimization" not in state:
+        m = manifest()
+        lib = [ROLES / f["file"] for f in m["library"]]
+        val = [ROLES / f["file"] for f in m["validation"]]
+        ids = upload_all(lib + val)
+        pinned = {k: v for k, v in source["values"].items() if k != "n_neighbors"}
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        body = {"name": f"ad-tep operating point {threshold} {stamp}", "blueprint_id": base_blueprint()["id"],
+                "primary": "anomaly.macro_f1",
+                "overrides": {"values": {**pinned, "threshold": threshold}},
+                # the search space can't be empty: k, with the winner's one value
+                "search_space": {"parameters": {"n_neighbors": {
+                    "kind": "value", "spec": {"type": "categorical", "values": [source["values"]["n_neighbors"]]}}}},
+                "budget": {"max_trials": 1},
+                "training_examples": [example(p.stem, ids[p], NORMAL) for p in lib],
+                "validation_examples": [example(p.stem, ids[p], COLUMN) for p in val]}
+        opt = request("POST", f"{agents_base()}/optimizations", body=body)
+        state.update(endpoint=api_base(), optimization=opt["id"])
+        save_state(STATE, state)
+        log(f"optimization {opt['id']}: 1 trial, {source['key']}'s values at threshold {threshold}")
+
+    if "blueprint" not in state:
+        opt = wait("optimizations", state["optimization"], every_s=30)
+        trials = request("GET", f"{agents_base()}/optimizations/{opt['id']}/trials?limit=10")["data"]
+        trial = next((t for t in trials if t["status"] == "completed"), None)
+        if opt["status"] != "completed" or not trial:
+            sys.exit(f"{opt['id']} is {opt['status']}; no completed trial")
+        a = aggregate(trial["metrics_report"])
+        log(f"{trial['id']}: validation macro_f1 {a['macro_f1']:.4f}, "
+            f"recall {a['detection_recall']:.4f}, precision {a['detection_precision']:.4f}")
+        bp = trial.get("promoted_blueprint") or request(
+            "POST", f"{agents_base()}/optimizations/{opt['id']}/trials/{trial['id']}/promote", body={
+                "name": f"AD TEP quickstart, threshold {threshold} ({source['key']})",
+                "description": f"{source['key']}'s configuration at threshold {threshold}, "
+                               f"refitted in {opt['id']}."})
+        state["blueprint"] = {"id": bp["id"], "key": bp["blueprint_key"], "trial": trial["id"],
+                              "values": {**source["values"], "threshold": threshold}}
+        save_state(STATE, state)
+        log(f"promoted {trial['id']} -> {bp['blueprint_key']} ({bp['id']})")
+    print(f"\noperating point: threshold {threshold}, sustain {args.sustain}; "
+          f"blueprint {state['blueprint']['key']} ({state['blueprint']['id']})")
+    if args.no_check:
+        return 0
+
+    if not (CHECK.exists() and CHECK.stat().st_size):
+        if "package" not in state:
+            state["package"] = create_package(state["blueprint"]["id"], f"AD TEP quickstart threshold {threshold}")["id"]
+            save_state(STATE, state)
+            log(f"package {state['package']}")
+        if "deployment" not in state:
+            package_ready(state["package"])
+            state["deployment"] = deploy(state["package"], "batch")["id"]
+            save_state(STATE, state)
+            log(f"batch deployment {state['deployment']}")
+            deployment_ready(state["deployment"])
+        if "session" not in state:
+            stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            fid = upload_file(str(SOURCE), rename=f"ad-tep-qs-operating-point-{SOURCE.stem}-{stamp}.csv")["file_id"]
+            state["session"] = open_session(state["deployment"], [fid])["id"]
+            save_state(STATE, state)
+            log(f"session {state['session']} on {SOURCE.name}")
+        poll_session(state["session"], 3600, interval_s=30)
+        if not download_results(state["session"], str(CHECK), source_csv=str(SOURCE)):
+            sys.exit(f"no output from {state['session']}: rerun to retry")
+
+    new, old = rows(CHECK), rows(CALIBRATION)
+    valid = [t for t, r in new.items() if r["invalid"] != "true"]
+    diffs = np.array([abs(float(new[t]["anomaly_score"]) - float(old[t]["anomaly_score"])) for t in valid])
+    wrong = [t for t in valid if (new[t]["predicted_label"] == "anomaly") != (float(new[t]["anomaly_score"]) > threshold)]
+    same = "identical to Stage 5's" if diffs.max() == 0 else \
+        f"within {np.median(diffs):.0e} of Stage 5's (median; max {diffs.max():.1e})"
+    print(f"check on {SOURCE.name}: {len(valid):,} windows; scores {same}; "
+          f"{sum(new[t]['predicted_label'] == 'anomaly' for t in valid)} "
+          f"windows labelled anomaly; {len(wrong)} labels disagree with score > threshold")
+    print("next: python3 fit/test.py")
+    return 1 if wrong or set(new) != set(old) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
