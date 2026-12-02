@@ -87,11 +87,21 @@ def choose(budget: float, sustain: int, threshold: float | None = None, unit: st
         print(f"{head}; your threshold {threshold:g} would have rung {a['alarms']} false alarm(s) in "
               f"{days:.1f} days, {a['per_week']:.2f} a week")
         mark = "   <- yours"
-    print(f"  {'threshold':>10}{'window rate':>12}{'alarms':>8}{'per week':>9}")
+    print(f"  {'threshold':>10}{'window rate':>12}{'alarms':>8}{'per ' + unit:>9}")
     for t in sorted({*np.quantile(scores, [0.90, 0.95, 0.98, 0.99, 0.995]).round(3), threshold}):
         a = alarms(labels, ts, scores, t, sustain)
-        print(f"  {t:>10.3f}{a['window_rate']:>12.2%}{a['alarms']:>8}{a['per_week']:>9.2f}"
+        print(f"  {t:>10.3f}{a['window_rate']:>12.2%}{a['alarms']:>8}{a['alarms'] / days * PER[unit]:>9.2f}"
               + (mark if t == threshold else ""))
+    rung = alarms(labels, ts, scores, threshold, sustain)["alarms"]
+    if mark == "   <- chosen":
+        span = days / PER[unit]
+        print(f"\nbudget -> threshold: {budget:g} false alarm(s) a {unit} over val_normal's {span:.1f} {unit}s "
+              f"= {budget * span:.1f}, so at most {allowed} alarm(s);\n"
+              f"  the lowest threshold at which val_normal rings no more than {allowed} is {threshold:g} "
+              f"(it rings {rung});\n  pinned as the blueprint's values.threshold = {threshold:g}")
+    else:
+        print(f"\nthreshold: {threshold:g}, set by you (val_normal would ring {rung} alarm(s) at it); "
+              f"pinned as the blueprint's values.threshold = {threshold:g}")
     return threshold
 
 

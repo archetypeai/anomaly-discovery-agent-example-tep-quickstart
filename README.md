@@ -427,6 +427,10 @@ val_normal: 1,150 windows over 19.2 days; an alarm is 3 windows in a row over th
        1.200       2.00%       2     0.73
        1.219       1.04%       2     0.73
        1.245       0.52%       1     0.37
+
+budget -> threshold: 1 false alarm(s) a week over val_normal's 2.7 weeks = 2.7, so at most 2 alarm(s);
+  the lowest threshold at which val_normal rings no more than 2 is 1.189 (it rings 2);
+  pinned as the blueprint's values.threshold = 1.189
 otr_…: validation macro_f1 0.8565, recall 0.7915, precision 0.9796
 promoted otr_… -> ad-tep-qs-otr_… (blp_…)
 
@@ -436,12 +440,23 @@ operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_�
 check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 windows labelled anomaly; 0 labels disagree with score > threshold
 ```
 
-- **1 false alarm a week allows 2 in `val_normal`'s 19.2 days,** and 1.189 is
-  the lowest threshold that rings no more than 2. Above it the count hardly falls (2
-  up to 1.219); below it, it climbs fast (7 at 1.168).
-- **Counted a day,** `--false-alarms-per-day 0.5` allows 9 in 19.2 days and picks
-  1.146; `0.1` allows 1 and picks 1.243. A day suits an operating day or a shift
-  pattern; the check in Stage 9 reports in the same unit.
+- **How a budget becomes the threshold.** Stage 5 already ran the agent on
+  `val_normal`'s raw data, so every one of its 1,150 windows has an `anomaly_score`;
+  the threshold doesn't change those scores, so one run serves every candidate.
+  Stage 6 then works offline, on the scores:
+
+  | step | `--false-alarms-per-week 1` | `--false-alarms-per-day 0.5` |
+  |---|---|---|
+  | 1. the budget over `val_normal`'s 19.2 days, rounded down | 1 × 2.7 weeks = 2.7, so **2** alarms | 0.5 × 19.2 days = 9.6, so **9** alarms |
+  | 2. for each candidate threshold, the alarms `val_normal` would ring: runs of 3 windows in a row over it, within each of its 10 runs | 1.168 rings 7; 1.189 rings 2 | 1.143 rings 10; 1.146 rings 8 |
+  | 3. the lowest threshold within the count: the most sensitive agent the budget allows | **1.189** | **1.146** |
+  | 4. pinned in the agent | `values.threshold` = 1.189 | `values.threshold` = 1.146 |
+
+  The threshold is set in the agent's own score units, on normal data it has never
+  seen: a threshold applies to `anomaly_score`, not to any sensor, so the raw data
+  alone couldn't give it. Above 1.189 the count hardly falls (2 up to 1.219); below it,
+  it climbs fast (7 at 1.168). `--false-alarms-per-day 0.1` allows 1 and picks 1.243.
+  Stage 9 checks the budget on the delivery in the unit it was set in.
 - **The refit changes only the labels:** its scores are identical to Stage 5's. The
   threshold isn't used to fit the detector, only to label its scores, but the
   platform ties a fitted model to every value it was fitted under.
@@ -452,8 +467,14 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   | `--false-alarms-per-week 1`, `--false-alarms-per-day N` or `--threshold X` | the threshold, 1.189 here | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
   | `--windows-in-a-row 3` | the alarm rule | **not** in the blueprint, and not an AD agent setting: the agent labels each window on its own. It's kept in `fit/out/operating_point_state.json`, which Stage 9 and `fit/serve.py` read; the app's is `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js` (3), so change it there if you choose another |
 
-  To see the threshold in the agent: `GET /api/agents/blueprints/{id}`, where the id is
-  `blueprint.id` in `fit/out/operating_point_state.json`; it is `source.values.threshold`.
+  To see the threshold in the agent:
+
+  ```sh
+  set -a; source .env; set +a
+  BP=$(jq -r .blueprint.id fit/out/operating_point_state.json)
+  curl -s "${ATAI_API_ENDPOINT%/api}/api/agents/blueprints/$BP" -H "Authorization: Bearer $ATAI_API_KEY" \
+    | jq .source.values.threshold                      # 1.189
+  ```
 - **`val_normal` covers 19 days,** so a budget below one alarm in that time can't be
   told apart from zero: the script says so and picks the threshold that rings none.
   For a tighter budget, set it on more normal running time, and on normal data from
