@@ -8,7 +8,7 @@ No API key, no network. Scores the delivery chunks' outputs per fault type
 (detection rate, runs detected, delay, AUROC) and the false alarms, at the agent's
 own threshold: the one Stage 6 set and Stage 7 tested. Then checks the budget: the
 alarms the delivery's normal running would have rung, a week, against Stage 6's
-`--false-alarms-per-week`.
+`--false-alarms-per-week` (or `--false-alarms-per-day`).
 
 Writes eval_out/delivery/evaluation.json.
 """
@@ -48,9 +48,11 @@ def main() -> int:
         return code
     o = json.loads(report.read_text())["artifact"]["overall"]
     per_week = o["false_alarm_events"] / o["normal_days"] * 7
-    held = per_week <= op["budget_per_week"]
+    held = per_week <= op["budget_per_week"] + 1e-9
+    unit = op.get("budget_unit", "week")
+    scale = 1 if unit == "week" else 1 / 7
     print(f"\nbudget: {o['false_alarm_events']} false alarm(s) in {o['normal_days']:.1f} days of normal running = "
-          f"{per_week:.2f} a week, against {op['budget_per_week']:g} a week set on val_normal: "
+          f"{per_week * scale:.2f} a {unit}, against {op['budget_per_week'] * scale:g} a {unit} set on val_normal: "
           + ("held" if held else "NOT held: set it on more normal running time, or raise the threshold"))
     return 0
 

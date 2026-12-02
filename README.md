@@ -373,6 +373,7 @@ About 3 minutes. **Writes:** `fit/out/calibrate_state.json` and
 
 ```sh
 python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3   # choose the threshold from a budget
+python3 fit/operating_point.py --false-alarms-per-day 0.5 --windows-in-a-row 3  # the same, counted a day
 python3 fit/operating_point.py --threshold 1.200 --windows-in-a-row 3          # or set it yourself
 ```
 
@@ -391,17 +392,17 @@ Stage 6 needs both because a false-alarm budget counts alarms, and what counts a
 alarm depends on the rule: at 1.219, `val_normal`'s runs would ring 30 alarms in four
 weeks at one window, 5 at two in a row, none at three.
 
-Set the false-alarm budget the way the people who answer the alarms count them: alarms per week
-or per shift, not a share of windows. At step 8 there are 60 windows a day, so 2% of
+Set the false-alarm budget the way the people who answer the alarms count them: alarms a
+week or a day (`--false-alarms-per-week`, `--false-alarms-per-day`), not a share of windows. At step 8 there are 60 windows a day, so 2% of
 windows is more than one a day, yet three in a row rarely happens on normal data.
 
 1. **Choose**, from Stage 5's scores on `val_normal` alone: the lowest threshold at
-   which `val_normal`'s runs would have rung at most `--false-alarms-per-week` alarms
-   a week, an alarm being `--windows-in-a-row` windows in a row over it. No fault data
+   which `val_normal`'s runs would have rung at most that many false alarms a week (or
+   a day), an alarm being `--windows-in-a-row` windows in a row over it. No fault data
    is read: the windows in a row are chosen by how much delay you accept, and
    detection is measured afterwards, by the test.
 
-   **Or set the threshold yourself** with `--threshold` (one or the other, not both),
+   **Or set the threshold yourself** with `--threshold` (one of the three flags, not two),
    for example a value from another site or from `fit/tune_threshold.py`. Stage 6 then
    shows what `val_normal` would have rung at it before pinning it
    (`your threshold 1.2 would have rung 2 false alarm(s) in 19.2 days, 0.73 a week`),
@@ -438,6 +439,9 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
 - **1 false alarm a week allows 2 in `val_normal`'s 19.2 days,** and 1.189 is
   the lowest threshold that rings no more than 2. Above it the count hardly falls (2
   up to 1.219); below it, it climbs fast (7 at 1.168).
+- **Counted a day,** `--false-alarms-per-day 0.5` allows 9 in 19.2 days and picks
+  1.146; `0.1` allows 1 and picks 1.243. A day suits an operating day or a shift
+  pattern; the check in Stage 9 reports in the same unit.
 - **The refit changes only the labels:** its scores are identical to Stage 5's. The
   threshold isn't used to fit the detector, only to label its scores, but the
   platform ties a fitted model to every value it was fitted under.
@@ -445,7 +449,7 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
 
   | flag | becomes | where it lives |
   |---|---|---|
-  | `--false-alarms-per-week 1`, or `--threshold X` | the threshold, 1.189 (or X) | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
+  | `--false-alarms-per-week 1`, `--false-alarms-per-day N` or `--threshold X` | the threshold, 1.189 here | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
   | `--windows-in-a-row 3` | the alarm rule | **not** in the blueprint, and not an AD agent setting: the agent labels each window on its own. It's kept in `fit/out/operating_point_state.json`, which Stage 9 and `fit/serve.py` read; the app's is `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js` (3), so change it there if you choose another |
 
   To see the threshold in the agent: `GET /api/agents/blueprints/{id}`, where the id is
@@ -551,7 +555,8 @@ python3 fit/score_delivery.py
   end to end at step 8, so one spike does not count), delay to the first of those
   windows, and AUROC; overall, the false-alarm rate on normal windows and how many
   sustained false alarms would have rung during normal running.
-- **The budget check:** those false alarms a week, against Stage 6's `--false-alarms-per-week`.
+- **The budget check:** those false alarms a week (or a day), against Stage 6's budget, in
+  the unit it was set in.
 
 **Expect** (ours):
 

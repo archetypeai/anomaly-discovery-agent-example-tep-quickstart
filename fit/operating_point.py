@@ -2,6 +2,7 @@
 """Stage 6 -- set the operating point for a false-alarm budget, and pin it in the agent.
 
     python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3   # from a budget
+    python3 fit/operating_point.py --false-alarms-per-day 0.5 --windows-in-a-row 3  # the same, counted a day
     python3 fit/operating_point.py --threshold 1.200 --windows-in-a-row 3          # set it yourself
     python3 fit/operating_point.py --threshold 1.200          # a threshold you chose yourself
 
@@ -60,23 +61,26 @@ def alarms(labels, ts, scores, threshold: float, sustain: int) -> dict:
             "per_week": o["false_alarm_events"] / o["normal_days"] * 7}
 
 
-def choose(budget: float, sustain: int, threshold: float | None = None) -> float:
-    """The lowest threshold within the budget; or, given `threshold`, what it would ring."""
+PER = {"week": 7, "day": 1}   # days in each budget unit
+
+
+def choose(budget: float, sustain: int, threshold: float | None = None, unit: str = "week") -> float:
+    """The lowest threshold within `budget` false alarms a `unit`; or, given `threshold`, what it would ring."""
     ts, scores, _ = read_output(CALIBRATION)
     labels = load_labels("val_normal")
     days = alarms(labels, ts, scores, math.inf, sustain)["days"]
     head = (f"\nval_normal: {len(scores):,} windows over {days:.1f} days; an alarm is {sustain} windows in a row "
             f"over the threshold ({(sustain - 1) * 24} min after the first)")
     if threshold is None:
-        allowed = math.floor(budget * days / 7 + 1e-9)
+        allowed = math.floor(budget * days / PER[unit] + 1e-9)
         if allowed < 1:
-            log(f"val_normal covers {days:.1f} days: {budget:g} false alarm(s) a week allows none in that "
+            log(f"val_normal covers {days:.1f} days: {budget:g} false alarm(s) a {unit} allows none in that "
                 f"time, so the threshold is set to ring none on val_normal")
         # Candidates are val_normal's own scores, rounded to 3 decimals (a threshold between
         # two of them labels the same windows); the lowest whose alarms fit the budget.
         cands = np.unique(np.round(scores, 3))
         threshold = float(next(t for t in cands if alarms(labels, ts, scores, t, sustain)["alarms"] <= allowed))
-        print(f"{head}; at most {budget:g} false alarm(s) a week = {allowed} in {days:.1f} days")
+        print(f"{head}; at most {budget:g} false alarm(s) a {unit} = {allowed} in {days:.1f} days")
         mark = "   <- chosen"
     else:
         a = alarms(labels, ts, scores, threshold, sustain)
@@ -99,8 +103,10 @@ def rows(path) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     how = ap.add_mutually_exclusive_group()
-    how.add_argument("--false-alarms-per-week", dest="budget", type=float, default=1.0, metavar="N",
+    how.add_argument("--false-alarms-per-week", dest="per_week", type=float, metavar="N",
                      help="choose the threshold: at most N false alarms a week on normal running (default 1)")
+    how.add_argument("--false-alarms-per-day", dest="per_day", type=float, metavar="N",
+                     help="the same, counted a day, e.g. per operating day")
     how.add_argument("--threshold", type=float, metavar="X",
                      help="set the threshold yourself; val_normal's alarms at it are shown")
     ap.add_argument("--windows-in-a-row", dest="sustain", type=int, default=3, metavar="N",
@@ -116,9 +122,11 @@ def main() -> int:
     STATE = state_path("operating_point")
     state = load_state(STATE)
 
-    threshold = choose(args.budget, args.sustain, args.threshold)
+    unit, budget = ("day", args.per_day) if args.per_day is not None else ("week", args.per_week or 1.0)
+    threshold = choose(budget, args.sustain, args.threshold, unit)
     chosen = {"source": source["key"], "threshold": threshold, "sustain": args.sustain,
-              "budget_per_week": None if args.threshold is not None else args.budget}
+              "budget_per_week": None if args.threshold is not None else budget * 7 / PER[unit],
+              "budget_unit": unit}
     if any(k in state and state[k] != v for k, v in chosen.items()):
         sys.exit(f"{STATE} is for threshold {state['threshold']}, sustain {state['sustain']}: to set another, "
                  f"move it, test_state.json and deliver_state.json in fit/out/ aside, then rerun Stages 6 to 9")
