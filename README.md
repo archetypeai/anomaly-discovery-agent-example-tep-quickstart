@@ -25,7 +25,7 @@
 | 4 | **Optimize:** fit on the normal runs, score 2 settings on validation | 6 min |
 | 5 | **promote** the best setting to a blueprint, **test** it once with the Evals API | 3 min |
 | 6 | **deliver:** package that blueprint, deploy it in batch, run a session over each delivery file | 2–9 min |
-| 7 | **score** the delivery against the held-back labels | seconds |
+| 7 | **score** the delivery against the held-back labels, and choose an operating point for a false-alarm budget | seconds |
 | 8 | **serve:** the same package deployed for serving, answering one window per query in a session, checked against Stage 6 | ~4 min |
 | 9 | optional: **watch it live**, the delivery replayed through a serving session ([`app-serving/`](app-serving/README.md)) | ~5 min once (the app's blueprint), then ~2 min a run |
 
@@ -417,7 +417,9 @@ python3 fit/score_delivery.py
 - **Reported, per fault type:** detection rate (share of post-onset windows over
   the threshold), runs detected (3 consecutive windows over it, 48 minutes apart
   end to end at step 8, so one spike does not count), delay to the first of those
-  windows, and AUROC; overall, the false-alarm rate on normal windows.
+  windows, and AUROC; overall, the false-alarm rate on normal windows and how many
+  sustained false alarms (3 in a row) would have rung during normal running.
+  `--far` and `--sustain` change the 1% and the 3.
 
 **Expect** (ours), at the 1%-false-alarm threshold:
 
@@ -426,7 +428,7 @@ ad-output-val_normal.csv: 1,150 windows, 45 invalid; FAR at threshold 1.215 = 1.
 === AD agent — calibrated threshold 1.219, sustain 3 ===
   idv_01 step  A/C feed ratio              99.8       4/4     0.00  1.000
   …
-  false-alarm rate on normal windows: 2.11%  (35 / 1,660)
+  false-alarm rate on normal windows: 2.11%  (35 / 1,660)   sustained false alarms: 0 in 27.7 days of normal running
   mean detection rate: 78.5%  (excl. 3/9/15: 92.0%)   sims detected: 70/80   macro AUROC: 0.903
 ```
 
@@ -447,6 +449,74 @@ ad-output-val_normal.csv: 1,150 windows, 45 invalid; FAR at threshold 1.215 = 1.
   few hours longer, because each is timed in 24-minute steps.
 
 **Writes:** `eval_out/delivery/evaluation.json`.
+
+#### Tune sensitivity to a false-alarm budget
+
+```sh
+python3 fit/tune_threshold.py
+```
+
+Two settings decide how sensitive the agent is, and neither needs a new fit:
+
+- **The threshold** on `anomaly_score`, set from normal data: the score that a target
+  share of known-normal windows exceeds (here `val_normal`'s, as above).
+- **The sustain:** how many windows in a row must cross it before an alarm rings.
+  Each extra window adds 24 minutes at step 8, and removes most one-off crossings.
+
+Set the budget the way the people who answer the alarms count them: alarms per week or
+per shift, not a share of windows. At step 8 there are 60 windows a day, so 2% of
+windows is more than one a day, yet three in a row almost never happens on normal data.
+
+**Expect** (ours; an excerpt, from the outputs in `eval_out/delivery/`):
+
+```
+   target threshold sustain window FAR  false alarms per week  runs detected  time to alarm h
+     0.5%     1.245       3      0.42%             0     0.00       69/80           1.2 / 7.3
+     1.0%     1.219       1      2.11%            30     7.59       73/80           0.8 / 4.2
+     1.0%     1.219       2      2.11%             5     1.27       70/80           0.8 / 4.8
+     1.0%     1.219       3      2.11%             0     0.00       70/80           1.2 / 7.2
+     1.0%     1.219       5      2.11%             0     0.00       68/80           2.0 / 6.6
+     2.0%     1.200       3      3.55%             1     0.25       71/80           1.2 / 5.2
+     5.0%     1.168       3      9.40%             2     0.51       71/80           1.2 / 5.2
+
+over 27.7 days of normal running and 80 faulty runs; time to alarm is median / 90th percentile
+```
+
+- **The sustain does most of the work.** At the 1% threshold, one window over it is
+  enough for 30 false alarms in 27.7 days of normal running (7.6 a week); two in a
+  row, 5; three in a row, none.
+- **A lower threshold buys speed here, not detections.** The 17 detectable fault
+  types are caught in every run in every row (68 runs). The runs that differ are all
+  IDV 3, 9 and 15, whose AUROC is 0.48–0.50: a "detection" there is a false alarm
+  that fell after onset, and no threshold catches a fault type like that, so check
+  Stage 7's AUROC column before lowering the threshold to chase one. What a 5% target
+  buys over 1% is time: the slowest faults alarm sooner (90th percentile 5.2 h, not
+  7.2 h), for 2 false alarms in four weeks.
+- **Time to alarm runs to the window that rings it**, as Stage 8 times it. Stage 7's
+  delay runs to the first window of the run, (sustain − 1) × 24 minutes earlier.
+- **Leave margin.** The 1% target came out at 2.11% on the delivery's normal windows.
+  `val_normal` has 1,150 windows, so a 0.5% target rests on its 6 highest scores: the
+  fewer normal windows you set the threshold on, the further the real rate can land
+  from the target. Set it on more normal running time before you promise a tighter
+  budget, and on normal data from every operating condition the agent will see.
+- **This reads the delivery's labels,** so it shows the trade-off; it does not pick a
+  setting for you. On your own data, choose on validation-like data (normal history and
+  past incidents), then confirm on new data, as Stages 5 to 7 do.
+
+To use the setting you choose:
+
+- **Keep the agent and apply it to the score.** `predicted_label` uses the agent's own
+  threshold (1.215), but every output row carries `anomaly_score`, so apply your
+  threshold and sustain where you read the outputs. `python3 fit/score_delivery.py
+  --far 0.02 --sustain 3` scores the delivery that way. Nothing is redeployed.
+- **Make it the agent's threshold**, so its labels, Stage 8's alarms and Stage 9's app
+  use it. A package carries no values, so the threshold comes from the blueprint: run
+  an optimization with it pinned (`--threshold 1.200` to `fit/optimize.py`, one value
+  instead of a range), promote that trial, and package the new blueprint. The scores
+  stay the same; only the labels change. This repo's scripts follow the one trial
+  they chose (Stage 5 takes the best macro-F1, which a pinned threshold need not be),
+  so applying it to the score is the quicker route here. The app's sustain is
+  `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js`.
 
 ### Stage 8: serve it, one window per query
 
@@ -695,6 +765,7 @@ evaluation byte for byte, with medians of 820–890 ms a query.
 | 5 | test macro-F1 | 0.7331 |
 | 6 | delivery outputs | 5 files, full coverage, step 8 |
 | 7 | detection / false alarms / AUROC at the 1% threshold | 78.5% / 2.11% / 0.903 |
+| 7 | sustained false alarms (3 in a row) at the 1% threshold | 0 in 27.7 days of normal running |
 | 8 | served against batch, 230 windows | every label and score; median 821 ms a query |
 
 An earlier run, from its own optimization and blueprint, gave the same Stage 4,
@@ -721,6 +792,7 @@ differs in your data or setup, and the expected outputs above show at which stag
 | `fit/test.py` | Stage 5 |
 | `fit/deliver.py` | Stage 6 |
 | `fit/score_delivery.py`, `fit/evaluate_detection.py`, `fit/tep_common.py` | Stage 7 |
+| `fit/tune_threshold.py` | Stage 7: the false-alarm budget, threshold against sustain |
 | `fit/serve.py` | Stage 8: the promoted blueprint served, delivery runs replayed one window per query, every answer checked against Stage 6 |
 | `fit/app_blueprint.py`, `fit/library_embeddings.py`, `app-serving/` | Stage 9: the app's blueprint (embeddings on); the reference library's embeddings; the live app, served from the platform ([README](app-serving/README.md)) |
 | `fit/cleanup.py` | delete the sessions, deployments and packages Stages 6, 8 and 9 left on the platform (`--yes`) |

@@ -81,6 +81,15 @@ def first_sustained(alarms: np.ndarray, sustain: int) -> int | None:
     return None
 
 
+def sustained_runs(alarms: np.ndarray, sustain: int) -> int:
+    """How many times `sustain` consecutive alarms are reached: each would ring once."""
+    n = run = 0
+    for a in alarms:
+        run = run + 1 if a else 0
+        n += run == max(sustain, 1)
+    return n
+
+
 def series_metrics(labels: pd.DataFrame, ts: np.ndarray, score: np.ndarray,
                    threshold: float, sustain: int = 3) -> dict:
     """Score one file. Returns per-segment records plus file-level counts."""
@@ -91,11 +100,15 @@ def series_metrics(labels: pd.DataFrame, ts: np.ndarray, score: np.ndarray,
     joined["alarm"] = joined["score"] > threshold
     normal_scores = joined.loc[joined.label == "normal", "score"].to_numpy()
 
+    step_h = float(np.median(np.diff(joined.timestamp))) / 3600 if len(joined) > 1 else 0.0
+
     segments = []
     for (fid, sim), seg in joined.groupby(["fault_id", "simulationrun"], sort=True):
         normal = seg[seg.label == "normal"]
         rec = {"fault_id": fid, "sim": int(sim),
-               "n_normal": int(len(normal)), "false_alarms": int(normal.alarm.sum())}
+               "n_normal": int(len(normal)), "false_alarms": int(normal.alarm.sum()),
+               "false_alarm_events": sustained_runs(normal.alarm.to_numpy(), sustain),
+               "normal_h": len(normal) * step_h}
         fault = seg[seg.label == "fault"]
         if len(fault):
             alarms = fault.alarm.to_numpy()
@@ -105,6 +118,9 @@ def series_metrics(labels: pd.DataFrame, ts: np.ndarray, score: np.ndarray,
                 "n_fault": int(len(fault)), "fault_alarms": int(alarms.sum()),
                 "detected": i is not None,
                 "delay_h": (float(fault.timestamp.iloc[i]) - onset) / 3600 if i is not None else None,
+                # when the alarm rings: the last of the `sustain` windows, not the first
+                "alarm_delay_h": (float(fault.timestamp.iloc[i + max(sustain, 1) - 1]) - onset) / 3600
+                                 if i is not None else None,
                 "auroc": auroc(fault.score.to_numpy(), normal_scores),
                 "fault_scores": fault.score.to_numpy(),
             })
@@ -117,11 +133,14 @@ def pool(files: list[dict]) -> dict:
     """Pool per-file results into per-IDV and overall figures."""
     per_idv: dict[str, dict] = {}
     all_normal = np.concatenate([f["normal_scores"] for f in files]) if files else np.array([])
-    n_normal = fa = 0
+    n_normal = fa = events = 0
+    normal_h = 0.0
     for f in files:
         for s in f["segments"]:
             n_normal += s["n_normal"]
             fa += s["false_alarms"]
+            events += s["false_alarm_events"]
+            normal_h += s["normal_h"]
             if "n_fault" not in s:
                 continue
             d = per_idv.setdefault(s["fault_id"], {
@@ -153,6 +172,7 @@ def pool(files: list[dict]) -> dict:
         "overall": {
             "n_normal": n_normal, "false_alarms": fa,
             "far": fa / n_normal if n_normal else float("nan"),
+            "false_alarm_events": events, "normal_days": normal_h / 24,
             "mean_detection_rate": float(np.mean(rates)) if rates else float("nan"),
             "mean_detection_rate_excl_hard": float(np.mean(
                 [v["detection_rate"] for k, v in out.items() if k not in HARD])) if out else float("nan"),
@@ -196,7 +216,8 @@ def format_table(pooled: dict, baseline: dict | None = None, title: str = "") ->
     o = pooled["overall"]
     lines.append("")
     lines.append(f"  false-alarm rate on normal windows: {o['far']*100:.2f}%  "
-                 f"({o['false_alarms']:,} / {o['n_normal']:,})")
+                 f"({o['false_alarms']:,} / {o['n_normal']:,})   sustained false alarms: "
+                 f"{o['false_alarm_events']} in {o['normal_days']:.1f} days of normal running")
     lines.append(f"  mean detection rate: {o['mean_detection_rate']*100:.1f}%  "
                  f"(excl. 3/9/15: {o['mean_detection_rate_excl_hard']*100:.1f}%)   "
                  f"sims detected: {o['sims_detected']}/{o['sims_total']}   "
