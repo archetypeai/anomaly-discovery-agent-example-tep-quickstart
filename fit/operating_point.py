@@ -104,7 +104,8 @@ def main() -> int:
     how.add_argument("--threshold", type=float, metavar="X",
                      help="set the threshold yourself; val_normal's alarms at it are shown")
     ap.add_argument("--windows-in-a-row", dest="sustain", type=int, default=3, metavar="N",
-                    help="windows over the threshold in a row that ring an alarm, 24 min each (default 3)")
+                    help="alarm rule, not an AD agent setting: windows labelled anomaly in a row that ring "
+                         "an alarm, 24 min each (default 3). Applied where the labels are read")
     ap.add_argument("--no-check", action="store_true", help="promote only; no package or session")
     args = ap.parse_args()
     load_dotenv()
@@ -166,7 +167,7 @@ def main() -> int:
           f"blueprint {state['blueprint']['key']} ({state['blueprint']['id']})")
     print(f"  in the blueprint: threshold {threshold} (values.threshold): every window scored over it is "
           f"labelled anomaly, in batch and in serving")
-    print(f"  not in the blueprint: {args.sustain} windows in a row, counted where the labels are read "
+    print(f"  not in the blueprint, not an AD agent setting: {args.sustain} windows in a row, counted where the labels are read "
           f"(Stage 9 and fit/serve.py read it from {STATE.name}; the app's SUSTAIN is 3)")
     if args.no_check:
         return 0

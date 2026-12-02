@@ -376,11 +376,20 @@ python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3   
 python3 fit/operating_point.py --threshold 1.200 --windows-in-a-row 3          # or set it yourself
 ```
 
-Two settings decide how sensitive the agent is, and neither changes the scores:
+Two settings decide how often an alarm rings, and neither changes the scores. Only
+the first is a setting of the AD agent:
 
-- **The threshold** on `anomaly_score`: a window over it is labelled `anomaly`.
-- **The windows in a row:** how many must cross it before an alarm rings. Each extra
-  window adds 24 minutes at step 8, and removes most one-off crossings.
+- **The threshold** (agent config): the blueprint's `threshold`. The agent labels a
+  window `anomaly` when its `anomaly_score` is over it.
+- **The windows in a row** (not agent config): how many windows labelled `anomaly`
+  in a row ring an alarm. The AD agent has no such setting: it labels each window on
+  its own, and whatever reads its labels applies this rule: Stage 9, `fit/serve.py`,
+  the app, or your own alarm system. Each extra window adds 24 minutes at step 8, and
+  removes most one-off crossings.
+
+Stage 6 needs both because a false-alarm budget counts alarms, and what counts as an
+alarm depends on the rule: at 1.219, `val_normal`'s runs would ring 30 alarms in four
+weeks at one window, 5 at two in a row, none at three.
 
 Set the false-alarm budget the way the people who answer the alarms count them: alarms per week
 or per shift, not a share of windows. At step 8 there are 60 windows a day, so 2% of
@@ -422,7 +431,7 @@ promoted otr_… -> ad-tep-qs-otr_… (blp_…)
 
 operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_… (blp_…)
   in the blueprint: threshold 1.189 (values.threshold): every window scored over it is labelled anomaly, in batch and in serving
-  not in the blueprint: 3 windows in a row, counted where the labels are read (Stage 9 and fit/serve.py read it from operating_point_state.json; the app's SUSTAIN is 3)
+  not in the blueprint, not an AD agent setting: 3 windows in a row, counted where the labels are read (Stage 9 and fit/serve.py read it from operating_point_state.json; the app's SUSTAIN is 3)
 check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 windows labelled anomaly; 0 labels disagree with score > threshold
 ```
 
@@ -437,7 +446,7 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   | flag | becomes | where it lives |
   |---|---|---|
   | `--false-alarms-per-week 1`, or `--threshold X` | the threshold, 1.189 (or X) | the new blueprint's `values.threshold`, next to every value of Stage 5's trial. The agent labels a window `anomaly` when its `anomaly_score` is over it, in batch and in serving, for anyone who packages that blueprint |
-  | `--windows-in-a-row 3` | the alarm rule | **not** in the blueprint: the agent labels each window on its own. It's kept in `fit/out/operating_point_state.json`, which Stage 9 and `fit/serve.py` read; the app's is `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js` (3), so change it there if you choose another |
+  | `--windows-in-a-row 3` | the alarm rule | **not** in the blueprint, and not an AD agent setting: the agent labels each window on its own. It's kept in `fit/out/operating_point_state.json`, which Stage 9 and `fit/serve.py` read; the app's is `SUSTAIN` in `app-serving/src/lib/stores/tep.svelte.js` (3), so change it there if you choose another |
 
   To see the threshold in the agent: `GET /api/agents/blueprints/{id}`, where the id is
   `blueprint.id` in `fit/out/operating_point_state.json`; it is `source.values.threshold`.
@@ -535,7 +544,8 @@ python3 fit/score_delivery.py
   windows the platform marked invalid (100 per file at step 8, the windows that
   span two runs) are left out.
 - **At the agent's own operating point:** its threshold (1.189) and Stage 6's
-  windows in a row (3). `--windows-in-a-row` tries another count.
+  windows in a row (3), the rule applied to its labels here. `--windows-in-a-row`
+  tries another count.
 - **Reported, per fault type:** detection rate (share of post-onset windows over
   the threshold), runs detected (3 consecutive windows over it, 48 minutes apart
   end to end at step 8, so one spike does not count), delay to the first of those

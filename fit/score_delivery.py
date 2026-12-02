@@ -27,7 +27,8 @@ OUT = REPO / "eval_out" / "delivery"
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--windows-in-a-row", dest="sustain", type=int,
-                    help="windows over the threshold in a row that ring an alarm (default: Stage 6's)")
+                    help="alarm rule applied to the agent's labels, not an agent setting: windows "
+                         "labelled anomaly in a row that ring an alarm (default: Stage 6's)")
     args = ap.parse_args()
     state = REPO / "fit" / "out" / "operating_point_state.json"
     if not state.exists():
