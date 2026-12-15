@@ -62,7 +62,7 @@
 import mqtt from 'mqtt';
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO, loadEnv } from './common.js';
+import { FIT_OUT, REPO, loadEnv } from './common.js';
 
 // The same .env files as the bridge, so a MQTT_PORT, RUN or STEP set there
 // reaches both.
@@ -173,7 +173,7 @@ if (!REGISTRY.length) {
 function agentConfig() {
 	const out = { encoder: 'Omega 1.5', serving: true };
 	try {
-		const bp = JSON.parse(fs.readFileSync(path.join(REPO, 'fit', 'out', 'test_state.json'), 'utf8')).blueprint;
+		const bp = JSON.parse(fs.readFileSync(path.join(FIT_OUT, 'test_state.json'), 'utf8')).blueprint;
 		const v = bp.values ?? {};
 		out.blueprint = bp.key;
 		out.windowSize = v.window_size;

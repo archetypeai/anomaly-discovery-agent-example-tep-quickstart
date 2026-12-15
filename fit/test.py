@@ -187,7 +187,7 @@ def main() -> int:
     if state.get("blueprint", op["blueprint"])["id"] != op["blueprint"]["id"]:
         raise SystemExit(f"{STATE} tested {state['blueprint']['key']}, not Stage 6's {op['blueprint']['key']}: "
                          f"move it aside to test again")
-    state.update(blueprint=op["blueprint"], optimization=op["optimization"])
+    state.update(blueprint=op["blueprint"], optimization=op.get("optimization"))   # none when Stage 6 created it
     save()
 
     v = state["blueprint"]["values"]

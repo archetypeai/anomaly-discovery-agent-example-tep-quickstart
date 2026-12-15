@@ -31,7 +31,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evaluate_detection import read_output, target_of
-from tep_common import REPO, load_labels, pool, series_metrics
+from tep_common import FIT_OUT, REPO, load_labels, pool, series_metrics
 from operating_point import CALIBRATION, PER, lowest_threshold
 
 OUT = REPO / "eval_out" / "delivery"
@@ -55,7 +55,7 @@ def main() -> int:
     vts, vscores, _ = read_output(CALIBRATION)
     vlabels = load_labels("val_normal")
     loaded = [(load_labels(target_of(p)), *read_output(p)[:2]) for p in outputs]
-    state = REPO / "fit" / "out" / "operating_point_state.json"   # Stage 6's
+    state = FIT_OUT / "operating_point_state.json"   # Stage 6's
     stage6 = json.loads(state.read_text()) if state.exists() else {}
 
     print(f"\n  {'budget':>12}{'in a row':>9}{'threshold':>10}{'window FAR':>11}"

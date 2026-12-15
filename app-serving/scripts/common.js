@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 export const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO = path.resolve(APP, '..');
+// fit/'s run state; AD_TEP_OUT keeps another deployment's run apart, as in fit/tep_common.py.
+export const FIT_OUT = process.env.AD_TEP_OUT ? path.resolve(process.env.AD_TEP_OUT) : path.join(REPO, 'fit', 'out');
 
 function parse(file) {
 	if (!fs.existsSync(file)) return {};

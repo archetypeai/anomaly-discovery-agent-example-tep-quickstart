@@ -39,11 +39,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from tep_common import FIT_OUT
 from atai import REPO, ROLES, agents_base, free_trial, load_dotenv, load_state, log, manifest, save_state, state_path, upload_all
 from ad_api import (create_package, deploy, deployment, deployment_ready, download_results, end_session,
                     open_session, package_ready, poll_session)
 
-OUT = REPO / "fit" / "out" / "library_embeddings"
+OUT = FIT_OUT / "library_embeddings"
 VIEW = REPO / "app-serving" / "static"
 TIMEOUT_S = 3600
 lock = threading.Lock()
@@ -166,7 +167,7 @@ def main() -> int:
                          "max": round(float(s.max()), 4), "threshold": v["threshold"]},
                "anomaly_windows": labels.count("anomaly"),
                "view_bytes": offset}
-    (REPO / "fit" / "out" / "library_embeddings.json").write_text(json.dumps(summary, indent=1))
+    (FIT_OUT / "library_embeddings.json").write_text(json.dumps(summary, indent=1))
     print(f"\nreference library: {n:,} windows from {len(outs)} runs, window {window}, step {step}")
     print(f"  scores {s.min():.3f}-{s.max():.3f} (median {np.median(s):.3f}) against threshold {v['threshold']:.3f}; "
           f"{labels.count('anomaly')} labelled anomaly")

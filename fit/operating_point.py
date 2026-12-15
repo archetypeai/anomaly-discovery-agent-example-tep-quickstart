@@ -13,13 +13,14 @@
    alarms a week. The windows in a row are chosen by delay, not by data: each
    adds 24 minutes at step 8.
 2. Pin it. `predicted_label` comes from the blueprint's threshold, and a promoted
-   blueprint's threshold can't be changed on its own: a copy with
-   `overrides.values.threshold` is refused (400), because the fitted detector is
-   only consistent with the values it was fitted under. So a 1-trial optimization
-   pins every value of Stage 5's trial with the chosen threshold, on the same
-   library and validation files, and its trial is promoted. The detector is
-   refitted on the same data: the scores match to about 1e-5 (a near tie between
-   neighbours can move one by up to ~1e-2).
+   blueprint's threshold can't be changed on a copy (`overrides.values.threshold`
+   is refused, 400). The fit doesn't read the threshold, though: it is only compared
+   with each score. So a new blueprint is created in the project from Stage 5's
+   promoted document (`POST /agents/blueprints`), with only `values.threshold`
+   changed: the same fitted detector, nothing refitted, in seconds. Where this key
+   can't create blueprints (403), a 1-trial optimization pins every value of Stage
+   5's trial with the chosen threshold instead, refits on the same files and is
+   promoted (~8 min; scores match to about 1e-5).
 3. Check: package the new blueprint, run it on val_normal, and compare with
    Stage 5's output: the scores, and every label `anomaly` exactly when the score
    is over the threshold. `--no-check` skips it.
@@ -44,7 +45,7 @@ import numpy as np
 
 from evaluate_detection import read_output
 from tep_common import load_labels, pool, series_metrics
-from atai import (COLUMN, NORMAL, ROLES, agents_base, aggregate, api_base, base_blueprint, example, load_dotenv,
+from atai import (COLUMN, NORMAL, ROLES, agents_base, aggregate, api_base, base_for, derive, example, load_dotenv,
                   load_state, log, manifest, request, save_state, state_path, upload_all, wait)
 from ad_api import (create_package, deploy, deployment_ready, download_results, open_session,  # noqa: E402  (atai puts it on the path)
                     package_ready, poll_session, upload_file)
@@ -156,14 +157,22 @@ def main() -> int:
                  f"move it, test_state.json and deliver_state.json in fit/out/ aside, then rerun Stages 6 to 9")
     state.update(chosen)
 
-    if "optimization" not in state:
+    if "blueprint" not in state and "optimization" not in state:
+        bp = derive(source, {"threshold": threshold}, f"{source['key']}-t{threshold:g}".replace(".", "p"),
+                    f"AD TEP quickstart, threshold {threshold} ({source['key']})",
+                    f"{source['key']}'s detector and values at threshold {threshold}.")
+        if bp:
+            state.update(endpoint=api_base(), blueprint=bp)
+            save_state(STATE, state)
+
+    if "blueprint" not in state and "optimization" not in state:
         m = manifest()
         lib = [ROLES / f["file"] for f in m["library"]]
         val = [ROLES / f["file"] for f in m["validation"]]
         ids = upload_all(lib + val)
         pinned = {k: v for k, v in source["values"].items() if k != "n_neighbors"}
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        body = {"name": f"ad-tep operating point {threshold} {stamp}", "blueprint_id": base_blueprint()["id"],
+        body = {"name": f"ad-tep operating point {threshold} {stamp}", "blueprint_id": base_for(source["values"])["id"],
                 "primary": "anomaly.macro_f1",
                 "overrides": {"values": {**pinned, "threshold": threshold}},
                 # the search space can't be empty: k, with the winner's one value

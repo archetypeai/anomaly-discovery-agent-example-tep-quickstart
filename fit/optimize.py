@@ -25,9 +25,15 @@ import argparse
 import datetime
 import json
 
-from atai import (COLUMN, NORMAL, OUT, REPO, ROLES, SEARCH, agents_base, aggregate, api_base,
+from atai import (ATTR_KEY, BASE_KEY, COLUMN, NORMAL, OUT, REPO, ROLES, SEARCH, agents_base, aggregate, api_base,
                   base_blueprint, base_values, example, load_dotenv, load_state, log, manifest,
                   request, save_state, state_path, upload_all, wait)
+
+
+# With PCA per sensor, pca_components is kept for each of the 33 channels. In our run
+# (2026-12-14, k 5) validation macro-F1 fell as it grew: 1 0.8526, 2 0.8483, 4 0.8335,
+# 16 0.7944; pooled PCA 16 gives 0.8547.
+ATTR_PCA = "1"
 
 
 def values(text: str, cast) -> list:
@@ -60,14 +66,18 @@ def main() -> int:
     ap.add_argument("--step", default=d["step_size"], help="step_size, comma-separated")
     ap.add_argument("--k", default=d["n_neighbors"], help="n_neighbors")
     ap.add_argument("--metric", default=d["metric"], help="l1,l2,cosine")
-    ap.add_argument("--pca", default=d["pca_components"], help="pca_components")
+    ap.add_argument("--pca", help=f"pca_components (default {d['pca_components']}; "
+                                  f"{ATTR_PCA} a sensor with --sensor-attribution)")
     ap.add_argument("--threshold", default=d["threshold"], help="a value, or LOW:HIGH to search")
     ap.add_argument("--features", default=d["feature_names"])
     ap.add_argument("--primary", default="anomaly.macro_f1")
     ap.add_argument("--trials", type=int, default=d["trials"])
+    ap.add_argument("--sensor-attribution", action="store_true",
+                    help="fit PCA per sensor (pca_per_sensor) and emit sensor_score_<channel> columns (attribution)")
     ap.add_argument("--new", action="store_true",
                     help="add another optimization; fit/test.py takes the best trial of all")
     args = ap.parse_args()
+    args.pca = args.pca or (ATTR_PCA if args.sensor_attribution else d["pca_components"])
     load_dotenv()
 
     STATE = state_path("optimize")
@@ -79,12 +89,14 @@ def main() -> int:
         ids = upload_all(lib + val)
         space, pinned = build_space(args)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        bp = base_blueprint()
+        bp = base_blueprint(ATTR_KEY if args.sensor_attribution else BASE_KEY)
         body = {"name": f"ad-tep {stamp}", "blueprint_id": bp["id"], "primary": args.primary,
                 # output_score is pinned here because a package can't turn an
                 # output on: the promoted blueprint is what every later stage runs.
                 "overrides": {"values": {**base_values(m), **pinned, "output_score": True,
-                                         "feature_names": values(args.features, str)}},
+                                         "feature_names": values(args.features, str),
+                                         **({"pca_per_sensor": True, "attribution": True}
+                                            if args.sensor_attribution else {})}},
                 "search_space": {"parameters": space}, "budget": {"max_trials": args.trials},
                 "training_examples": [example(p.stem, ids[p], NORMAL) for p in lib],
                 "validation_examples": [example(p.stem, ids[p], COLUMN) for p in val]}

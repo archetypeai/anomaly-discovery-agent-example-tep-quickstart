@@ -8,6 +8,7 @@
 	 */
 	import * as Table from '@archetypeai/ds-ui-svelte-console/primitives/table';
 	import { EmptyState } from '@archetypeai/ds-ui-svelte-console/primitives/empty-state';
+	import { CHANNEL_META } from '$lib/stores/tep.svelte.js';
 	import { cn } from '$lib/utils';
 
 	/** @type {{tep: any, class?: string}} */
@@ -18,6 +19,14 @@
 		((s.status?.onsetSample ?? 160) * (s.status?.sampleSeconds ?? 180)) / 3600
 	);
 	const log = $derived([...s.detections].reverse());
+	// The agent's own top sensors per episode, when it was fitted with sensor attribution.
+	const withSensors = $derived(s.detections.some((/** @type {any} */ d) => d.top?.length));
+	/** @param {{channel:string, share:number}[] | undefined} top */
+	const topSensors = (top) =>
+		(top ?? [])
+			.slice(0, 2)
+			.map((r) => `${CHANNEL_META[r.channel]?.[0] ?? r.channel} ${(r.share * 100).toFixed(0)}%`)
+			.join(', ');
 </script>
 
 <div class={cn('min-h-0 overflow-y-auto', className)}>
@@ -29,6 +38,7 @@
 					<Table.Head>After onset</Table.Head>
 					<Table.Head>Peak</Table.Head>
 					<Table.Head>Windows</Table.Head>
+					{#if withSensors}<Table.Head>Top sensors</Table.Head>{/if}
 				</Table.Row>
 			</Table.Header>
 			<Table.Body typography="mono" class="text-xs">
@@ -42,6 +52,7 @@
 						<Table.Cell class="text-muted-foreground"
 							>{d.windows}{d.closed ? '' : ' · open'}</Table.Cell
 						>
+						{#if withSensors}<Table.Cell class="font-sans">{topSensors(d.top)}</Table.Cell>{/if}
 					</Table.Row>
 				{/each}
 			</Table.Body>

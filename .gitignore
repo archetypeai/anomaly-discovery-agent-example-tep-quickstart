@@ -34,3 +34,6 @@ fit/out/serve_state.json
 # Stage 5 on the free trial: the test slices cut into pieces, rebuilt by fit/test.py
 fit/out/test-pieces/
 
+
+# Another deployment's run state (AD_TEP_OUT, e.g. fit/out.mine/)
+fit/out.*/

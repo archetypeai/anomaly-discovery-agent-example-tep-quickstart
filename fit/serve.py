@@ -167,6 +167,7 @@ def main() -> int:
     elapsed = time.time() - t_start
 
     rows, per_run = [], []
+    sensors = [c for c in batch.columns if c.startswith("sensor_score_")]   # with --sensor-attribution
     for fault, sim, start, first, n in runs:
         ref = batch.iloc[first // step:first // step + n]
         offset = first - start                  # the run's first window starts this many rows in
@@ -177,7 +178,11 @@ def main() -> int:
                          "batch_score": b.anomaly_score, "served_score": s["anomaly_score"],
                          "served_invalid": s["invalid"],
                          "same_label": s["predicted_label"] == b.predicted_label,
-                         "same_score": abs(float(s["anomaly_score"]) / float(b.anomaly_score) - 1) < 1e-4})
+                         "same_score": abs(float(s["anomaly_score"]) / float(b.anomaly_score) - 1) < 1e-4,
+                         # absolute: a sensor score can be near zero
+                         **({"same_sensors": all(abs(float(s.get(c) if s.get(c) is not None else "nan") - float(b[c])) < 1e-4
+                                                    for c in sensors)}
+                            if sensors else {})})
         alarms = {}
         for who, labs in (("served", [s["predicted_label"] for s in got]), ("batch", ref.predicted_label.tolist())):
             i = first_alarm(labs)
@@ -195,6 +200,7 @@ def main() -> int:
     summary = {"blueprint": bp["key"], "file": args.file, "step_size": step, "runs": per_run,
                "windows": len(df), "windows_per_query": wpq, "queries": len(latency),
                "same_label": int(df.same_label.sum()), "same_score": int(df.same_score.sum()),
+               **({"same_sensors": int(df.same_sensors.sum())} if sensors else {}),
                "max_score_rel_diff": float((df.served_score.astype(float) / df.batch_score - 1).abs().max()),
                "invalid": int((df.served_invalid.astype(str).str.lower() == "true").sum()),
                "latency_ms": {"median": round(statistics.median(ms)), "p95": round(ms[int(0.95 * (len(ms) - 1))]),
@@ -205,7 +211,9 @@ def main() -> int:
     print(f"\nStage 10: {len(df):,} windows of {len(runs)} run(s) served in {len(latency):,} queries, {elapsed:.0f} s")
     print(f"  against Stage 8 (batch): predicted_label identical in {summary['same_label']:,}/{len(df):,}, "
           f"anomaly_score within 1e-4 in {summary['same_score']:,}/{len(df):,} "
-          f"(max relative difference {summary['max_score_rel_diff']:.1e}); invalid {summary['invalid']}")
+          f"(max relative difference {summary['max_score_rel_diff']:.1e}); invalid {summary['invalid']}"
+          + (f"; all {len(sensors)} sensor scores within 1e-4 in {summary['same_sensors']:,}/{len(df):,}"
+             if sensors else ""))
     print(f"  latency per query: median {summary['latency_ms']['median']} ms, "
           f"p95 {summary['latency_ms']['p95']} ms, max {summary['latency_ms']['max']} ms")
     for r in per_run:
