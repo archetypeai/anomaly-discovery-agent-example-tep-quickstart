@@ -15,7 +15,8 @@
  *   queries (fit/serve.py, Stage 10), so the bridge keeps the buffer and sends the latest
  *   `window_size` samples every `step_size` samples, the blueprint's own step.
  * - THE SAME MESSAGE AS THE EDGE RUNTIME. `ad/results` gets the record the
- *   agent answered (anomaly_score, predicted_label, invalid, embedding_<tag>),
+ *   agent answered (anomaly_score, predicted_label, invalid, embedding_<tag>, and
+ *   sensor_score_<tag> from an agent fitted with sensor attribution),
  *   with the window's timestamps put back: the served agent numbers samples
  *   0..47 within the query, the bridge knows which samples it sent.
  * - THE SAME ADMIN API AS THE EDGE RUNTIME, so the replayer is unchanged:
@@ -47,7 +48,7 @@ import mqtt from 'mqtt';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { REPO, loadEnv, readJson } from './common.js';
+import { FIT_OUT, REPO, loadEnv, readJson } from './common.js';
 
 loadEnv();
 
@@ -68,13 +69,13 @@ const MQTT_PORT = Number(process.env.MQTT_PORT ?? 1890);
 const BROKER_URL = process.env.BROKER ?? `mqtt://127.0.0.1:${MQTT_PORT}`;
 const ADMIN_PORT = Number(process.env.AGENT_PORT ?? 9100);
 const MODEL = 'tep-ad';
-const STATE = path.join(REPO, 'fit', 'out', 'app_serving_state.json');
+const STATE = path.join(FIT_OUT, 'app_serving_state.json');
 
 if (fs.existsSync(STATE)) {
 	console.error(`bridge: ${path.relative(REPO, STATE)} holds an earlier bridge's deployment: run python3 fit/cleanup.py --yes`);
 	process.exit(1);
 }
-const test = readJson(path.join(REPO, 'fit', 'out', 'test_state.json'));
+const test = readJson(path.join(FIT_OUT, 'test_state.json'));
 if (!test?.blueprint?.key) {
 	console.error('bridge: no fit/out/test_state.json: run fit/test.py first');
 	process.exit(1);
@@ -89,7 +90,7 @@ if (test.endpoint && deployment(test.endpoint) !== deployment(ENDPOINT)) {
 	process.exit(1);
 }
 /** fit/app_blueprint.py's blueprint, if it was made from this promoted blueprint on this deployment. */
-const app = readJson(path.join(REPO, 'fit', 'out', 'app_blueprint_state.json'));
+const app = readJson(path.join(FIT_OUT, 'app_blueprint_state.json'));
 const served =
 	app?.blueprint && app.source === test.blueprint.key && deployment(app.endpoint) === deployment(ENDPOINT)
 		? app.blueprint
@@ -325,11 +326,15 @@ async function drain() {
 				console.error(`bridge: no record in ${JSON.stringify(answer).slice(0, 200)}`);
 				continue;
 			}
-			// Keep the score, the verdict and the 33 embeddings; drop the per-channel
-			// features (unused by the app) to save the browser 4 KB a window.
+			// Keep the score, the verdict, the 33 embeddings and, from an agent fitted with
+			// sensor attribution, the 33 sensor scores; drop the per-channel features
+			// (unused by the app) to save the browser 4 KB a window.
 			const msg = { anomaly_score: rec.anomaly_score, predicted_label: rec.predicted_label, invalid: rec.invalid,
 				start_timestamp: job.rows[0].t, finish_timestamp: job.rows.at(-1).t, latency_ms: Date.now() - t };
-			for (const c of CHANNELS) msg[`embedding_${c}`] = rec[`embedding_${c}`];
+			for (const c of CHANNELS) {
+				msg[`embedding_${c}`] = rec[`embedding_${c}`];
+				if (rec[`sensor_score_${c}`] !== undefined) msg[`sensor_score_${c}`] = rec[`sensor_score_${c}`];
+			}
 			publish(msg);
 		}
 	} finally {

@@ -153,9 +153,20 @@ function emptyState() {
 		detectedHours: null,
 		/** Detection EPISODES, not windows: one entry per run of consecutive
 		 *  crossings, opened at the third and closed when one falls back under.
+		 *  Each also adds up its windows' sensor scores (`sums`), from which `top`
+		 *  is the episode's split as shares, largest first: the same reading Stage
+		 *  9b makes of a whole faulty run.
 		 *  @type {{sample:number, hours:number, peak:number, windows:number,
-		 *          closed:boolean, untilHours?:number}[]} */
+		 *          closed:boolean, untilHours?:number, sums?:Record<string, number>,
+		 *          top?:{channel:string, share:number}[]}[]} */
 		detections: [],
+		/** The agent's own split of the latest scored window by sensor, as shares of
+		 *  its score above 1 (sensor_score_<tag> / (score - 1)), largest first. Empty
+		 *  when the agent wasn't fitted with sensor attribution.
+		 *  @type {{channel:string, share:number}[]} */
+		sensors: [],
+		/** Whether the agent sends sensor scores at all; false until a window has them. */
+		attribution: false,
 		/** The run's path through PCA 1-2 of the detector's own space.
 		 *  @type {{x:number, y:number, score:number, over:boolean}[]} */
 		trail: [],
@@ -198,6 +209,9 @@ class TepStore {
 	#arrivals = Object.fromEntries(TOPICS.map((t) => [t, []]));
 	/** @type {number[]} */
 	#windowTimes = [];
+	/** The last few scored windows' sensor scores, to open an episode with.
+	 *  @type {(Record<string, number> | null)[]} */
+	#recent = [];
 
 	connect() {
 		if (this.#client) return;
@@ -379,6 +393,13 @@ class TepStore {
 		const hours = (sample * sampleSeconds) / 3600;
 		const over = score > this.state.threshold;
 		this.state.scores.push({ sample, score, hours, invalid: false, over });
+		const parts = sensorScores(msg);
+		if (parts) {
+			this.state.attribution = true;
+			this.state.sensors = shares(parts);
+		}
+		this.#recent.push(parts);
+		if (this.#recent.length > SUSTAIN) this.#recent.shift();
 
 		// The same window's place in the detector's own space, when the agent is
 		// publishing embeddings and the projection has loaded.
@@ -404,17 +425,32 @@ class TepStore {
 			// of a developed fault would be 200 identical rows.
 			const last = this.state.detections.at(-1);
 			if (!last || last.closed) {
+				// The episode's split starts from the windows that opened it.
+				/** @type {Record<string, number> | undefined} */
+				let sums;
+				for (const w of this.#recent.slice(-SUSTAIN)) {
+					if (!w) continue;
+					sums ??= {};
+					for (const [c, v] of Object.entries(w)) sums[c] = (sums[c] ?? 0) + v;
+				}
 				this.state.detections.push({
 					hours: tail[0].hours,
 					sample: tail[0].sample,
 					peak: score,
 					windows: SUSTAIN,
-					closed: false
+					closed: false,
+					sums,
+					top: sums ? shares(sums) : undefined
 				});
 			} else {
 				last.peak = Math.max(last.peak, score);
 				last.windows++;
 				last.untilHours = hours;
+				if (parts) {
+					last.sums ??= {};
+					for (const [c, v] of Object.entries(parts)) last.sums[c] = (last.sums[c] ?? 0) + v;
+					last.top = shares(last.sums);
+				}
 			}
 		} else if (!over) {
 			const last = this.state.detections.at(-1);
@@ -434,6 +470,8 @@ class TepStore {
 		this.state.detectedHours = null;
 		this.state.detections = [];
 		this.state.trail = [];
+		this.state.sensors = [];
+		this.#recent = [];
 	}
 
 	/** @param {string} action @param {unknown} [value] */
@@ -460,13 +498,41 @@ class TepStore {
 
 export const tep = new TepStore();
 
+/** The window's sensor scores by channel, or null when the agent sends none.
+ *  @param {any} msg @returns {Record<string, number> | null} */
+function sensorScores(msg) {
+	/** @type {Record<string, number>} */
+	const out = {};
+	let any = false;
+	for (const c of Object.keys(CHANNEL_META)) {
+		const v = Number(msg[`sensor_score_${c}`]);
+		if (Number.isFinite(v)) {
+			out[c] = v;
+			any = true;
+		}
+	}
+	return any ? out : null;
+}
+
+/** Sensor scores as shares of their total (the score above 1), largest first. A
+ *  share can be negative: that sensor made the window look more like normal
+ *  running than its nearest normal windows did.
+ *  @param {Record<string, number>} parts @returns {{channel:string, share:number}[]} */
+function shares(parts) {
+	const total = Object.values(parts).reduce((a, b) => a + b, 0);
+	if (!(total > 0)) return [];
+	return Object.entries(parts)
+		.map(([channel, v]) => ({ channel, share: v / total }))
+		.sort((a, b) => b.share - a.share);
+}
+
 /** Deviation of a channel from the reference mean, in reference sigmas. The
  *  app computes it from the RAW value and the z-score stats the replayer
  *  publishes, so it is the same quantity the detector's input carries.
  *
- *  This is INPUT deviation, not model attribution: the AD agent scores a window
- *  as a whole and says nothing about which channel moved it. Labelled as such
- *  wherever it is shown.
+ *  This is INPUT deviation, not model attribution: how far a tag reads from its
+ *  usual level. The agent's own split of a score by sensor, when it has one, is
+ *  `state.sensors` and each episode's `top`. Labelled as such wherever it is shown.
  *  @param {any} state @param {string} channel @returns {number} */
 export function deviation(state, channel) {
 	const v = state.latest[channel];

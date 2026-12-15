@@ -77,25 +77,22 @@ runs a blueprint exactly as promoted and can't turn an output on, so the app get
 a blueprint of its own, in the same project:
 
 ```sh
-python3 fit/app_blueprint.py          # once, from the repo root: a 1-trial optimization (~5 min) and promote
+python3 fit/app_blueprint.py          # once, from the repo root: seconds
 ```
 
-- **The same configuration as Stage 6's winner.** It runs a second optimization
-  on the same library and validation files, with every winning value pinned
-  (window, step, k, metric, PCA, threshold, features) plus
-  `output_embeddings: true`, and one trial; then it promotes that trial.
-- **Promoted, not copied.** The blueprint comes from an optimization trial like
-  Stage 6's, so the platform records where it came from.
-- **A refitted detector.** The trial fits its own detector on the same library;
-  its validation scores are printed next to Stage 6's. It serves the app and
-  `fit/library_embeddings.py`, nothing else.
-- **No admin-only call.** Registering an edited copy of Stage 6's blueprint would
-  reuse its detector, but registering a blueprint takes the org-admin role;
-  promoting a trial doesn't. Copying it with `output_embeddings: true` as an
-  override is refused: a blueprint with a fitted detector takes no value
-  override unless the detector is dropped. Without it, the bridge serves
-  Stage 6's blueprint, which has no embeddings, and says so: the app works, but
-  the embedding view gets no live trail.
+- **Stage 6's agent, embeddings on.** It creates a blueprint in the project from
+  Stage 6's promoted document (`POST /agents/blueprints`) with only
+  `output_embeddings: true` changed: the same fitted detector, threshold and values,
+  nothing refitted. A Developer or Admin key may create blueprints. Copying Stage 6's
+  blueprint with the value as an override is refused: a blueprint with a fitted
+  detector takes no value override.
+- **It serves the app and `fit/library_embeddings.py`, nothing else.** Without it,
+  the bridge serves Stage 6's blueprint, which has no embeddings, and says so: the
+  app works, but the embedding view gets no live trail.
+- **On the free trial,** creating blueprints is refused (403), so it refits instead:
+  a 1-trial optimization with every winning value pinned plus
+  `output_embeddings: true`, promoted (~5 min). Its validation scores are printed next
+  to Stage 6's.
 
 It writes `fit/out/app_blueprint_state.json`. The bridge uses that blueprint only
 if it was made from the current `fit/out/test_state.json` blueprint, on the same
@@ -124,6 +121,24 @@ the served agent goes through the same projection. The detector's own PCA is fit
 on these embeddings too, but it can't be read to confirm the axes, so the view is a
 recomputed one. The repo has its output, so rerun it only for a different window or
 step.
+
+## Which sensors: the agent's own split
+
+With an agent fitted with sensor attribution (Stage 4's `--sensor-attribution`), every
+answer carries a `sensor_score_<tag>` per tag, the agent's split of its score by
+sensor, adding up to the score minus 1. The bridge passes them on, and the **Sensors**
+view (the bar-chart tab next to Plant, Embedding space and Detections) shows two
+readings, each as a tag's share of the score above 1:
+
+- **The episode**, open or the latest: its windows' sensor scores added up, the way
+  Stage 9b reads a faulty run. The one to act on.
+- **The latest window**: moves every 24 minutes, and says little under the threshold,
+  where there is almost nothing above 1 to split.
+
+The Detections log adds each episode's top two sensors. The plate's tint stays the
+input's deviation, a different reading: a tag far from its usual level is not always
+the one the agent's score rests on. Without attribution, the view says the agent
+returns no sensor scores, and everything else is unchanged.
 
 ## Run it
 

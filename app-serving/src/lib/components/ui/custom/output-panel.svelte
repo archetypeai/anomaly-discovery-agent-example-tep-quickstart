@@ -6,7 +6,8 @@
 	 * one side is the thing being watched, the other the thing watching it.
 	 *
 	 *   Anomaly score  the live call, the trace, and the run's totals under it
-	 *   Detections     one row per episode, not per window
+	 *   Sensors        which sensors the agent says drove the score (with sensor attribution)
+ *   Detections     one row per episode, not per window
 	 *
 	 * Everything here comes from `ad/results` and nothing else.
 	 *
@@ -22,11 +23,13 @@
 	import ScatterChartIcon from '@lucide/svelte/icons/chart-scatter';
 	import FactoryIcon from '@lucide/svelte/icons/factory';
 	import ListIcon from '@lucide/svelte/icons/list';
+	import SensorsIcon from '@lucide/svelte/icons/chart-bar-decreasing';
 	import { scoreTone, SCORE_META } from '$lib/scores.js';
 	import ScoreTrajectory from './score-trajectory.svelte';
 	import EmbeddingSpace from './embedding-space.svelte';
 	import Flowsheet from './flowsheet.svelte';
 	import DetectionLog from './detection-log.svelte';
+	import SensorAttribution from './sensor-attribution.svelte';
 	import RunControls from './run-controls.svelte';
 
 	/** @type {{tep: any, settingsOpen?: boolean, class?: string}} */
@@ -73,11 +76,13 @@
 	// paragraphs under the thing they explained; a tooltip is where an aside
 	// belongs, and the affordance never changes width as the view changes.
 	const aside = $derived(
-		view === 'log'
+		view === 'sensors'
+			? "The agent's own split of its score by sensor, from an agent fitted with sensor attribution: each tag's share of the score above 1 (its sensor scores add up to the score minus 1). The episode adds its windows up, the way Stage 9b reads a faulty run; read that one. A share can be negative: that tag made the window look more like normal running. The tag that moved most can be the controllers' answer rather than the cause: an A feed loss (IDV 6) puts the reactor coolant first."
+			: view === 'log'
 			? 'Detection episodes, newest first. An episode opens when three consecutive windows cross the threshold (the rule Stage 9 scores with), takes in every crossing after it, and closes when a window falls back under. A developed fault is one row; a borderline run that flaps is several.'
 			: view === 'plant'
-				? "Six units connected in a loop, each tinted by the largest deviation among its own tags, in reference sigmas. That is INPUT deviation, not the agent's attribution: the detector scores a 48-sample window across all 33 channels jointly and says nothing about which one moved it, so a unit can glow while the score stays flat, and the score can rise with nothing glowing. It is drawn on this side because a fault in the reactor coolant shows up in the separator — the recycle carries it there — and that is a property of the plant the score alone cannot show."
-				: "The cloud is the 2,280 reference windows the promoted detector was fitted on (the 40 fault-free library runs at window 48, step 8), recomputed by running them through the promoted blueprint in batch with embeddings on, and drawn in PCA 1 and 2 of their Omega embeddings, whitened. The trail is this run through the same two axes, from the embeddings the served agent returns. The detector's own PCA is fitted on these embeddings too, but it is a registry artifact that can't be read, so this is a recomputed view, not the detector's. And the detector scores in more dimensions than two (PCA 16 plus the per-channel features): the trail leaving the cloud is evidence; the trail staying in it is not evidence of nothing."
+				? "Six units connected in a loop, each tinted by the largest deviation among its own tags, in reference sigmas. That is INPUT deviation, not the agent's attribution (the Sensors view): a unit can glow while the score stays flat, and the score can rise with nothing glowing. It is drawn on this side because a fault in the reactor coolant shows up in the separator — the recycle carries it there — and that is a property of the plant the score alone cannot show."
+				: "The cloud is the 2,280 reference windows the promoted detector was fitted on (the 40 fault-free library runs at window 48, step 8), recomputed by running them through the promoted blueprint in batch with embeddings on, and drawn in PCA 1 and 2 of their Omega embeddings, whitened. The trail is this run through the same two axes, from the embeddings the served agent returns. The detector's own PCA is fitted on these embeddings too, but it is a registry artifact that can't be read, so this is a recomputed view, not the detector's. And the detector scores in more dimensions than two (its own PCA plus the per-channel features): the trail leaving the cloud is evidence; the trail staying in it is not evidence of nothing."
 	);
 
 	const totals = $derived([
@@ -120,6 +125,9 @@
 					title="Embedding space"
 					aria-label="Embedding space"><ScatterChartIcon /></Tabs.Trigger
 				>
+				<Tabs.Trigger value="sensors" variant="icon" title="Sensors" aria-label="Sensors"
+					><SensorsIcon /></Tabs.Trigger
+				>
 				<Tabs.Trigger value="log" variant="icon" title="Detections" aria-label="Detections"
 					><ListIcon /></Tabs.Trigger
 				>
@@ -132,6 +140,9 @@
 			</Tabs.Content>
 			<Tabs.Content value="embedding" class="flex min-h-0 flex-col p-4 {bodyShare}">
 				<EmbeddingSpace {tep} class="flex-1" />
+			</Tabs.Content>
+			<Tabs.Content value="sensors" class="flex min-h-0 flex-col p-4 {bodyShare}">
+				<SensorAttribution {tep} class="flex-1" />
 			</Tabs.Content>
 			<Tabs.Content value="log" class="flex min-h-0 flex-col p-4 {bodyShare}">
 				<DetectionLog {tep} class="flex-1" />
