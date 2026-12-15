@@ -20,6 +20,7 @@ Pooled over slices per IDV, then over IDVs.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +28,8 @@ import pandas as pd
 
 REPO = Path(__file__).resolve().parent.parent
 PREPARED = REPO / "data" / "prepared"
+# Run state (ids, the operating point). AD_TEP_OUT keeps another deployment's run apart from fit/out/.
+FIT_OUT = Path(os.environ.get("AD_TEP_OUT", REPO / "fit" / "out"))
 NORMAL = "idv_00"
 
 IDV_TYPE = {
@@ -43,6 +46,23 @@ IDV_TYPE = {
 # Faults the process-monitoring literature reports as essentially undetectable
 # under closed-loop control (their effect sits below the noise floor).
 HARD = {"idv_03", "idv_09", "idv_15"}
+
+
+ATTRIBUTION_TOL = 1e-3   # sensor scores add up to anomaly_score - 1, within f32 rounding
+
+
+def attribution_problem(o: pd.DataFrame) -> str:
+    """'' when every valid window has its sensor_score_ columns and they add up to
+    anomaly_score - 1; otherwise what is wrong. An agent that can't split the scores
+    still completes its session, leaving the columns empty."""
+    cols = [c for c in o if c.startswith("sensor_score_")]
+    if not cols:
+        return "no sensor_score_ columns"
+    v = o[~o.invalid.astype(str).str.lower().eq("true")]
+    if v[cols].isna().any(axis=None):
+        return f"{int(v[cols].isna().any(axis=1).sum())} valid windows without sensor scores"
+    err = float(np.abs(v[cols].sum(axis=1) - (v.anomaly_score - 1)).max()) if len(v) else 0.0
+    return f"sensor scores miss anomaly_score - 1 by up to {err:.2g}" if err > ATTRIBUTION_TOL else ""
 
 
 def load_labels(name: str) -> pd.DataFrame:

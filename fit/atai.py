@@ -19,7 +19,7 @@ import ad_api  # noqa: E402
 from ad_api import agents_base, api_base, deployment, request, upload_file  # noqa: E402,F401
 
 ROLES = REPO / "data" / "roles"
-OUT = REPO / "fit" / "out"
+from tep_common import FIT_OUT as OUT  # noqa: E402  (AD_TEP_OUT, or fit/out/)
 CACHE = OUT / "uploads.json"
 TERMINAL = {"completed", "failed", "canceled", "cancelled"}
 
@@ -37,9 +37,10 @@ SEARCH = {"window_size": "48", "step_size": "8", "n_neighbors": "5,10", "metric"
 
 PROJECT = "AD TEP quickstart"
 BASE_KEY = "ad-tep-qs"           # promoted trials are keyed <BASE_KEY>-<trial id>
+ATTR_KEY = f"{BASE_KEY}-attr"    # the copy --sensor-attribution fits on (fit/optimize.py)
 
 
-def base_blueprint() -> dict:
+def base_blueprint(key: str = BASE_KEY) -> dict:
     """The quickstart's project and its copy of the canonical `ad` blueprint.
 
     Everything after it lives in the project: an optimization lands in its
@@ -48,8 +49,12 @@ def base_blueprint() -> dict:
     is outside any, so the optimizations search this copy instead. Copying
     needs no admin role, unlike registering a blueprint.
 
+    A copy made before `ad` had a value can't take it, so a run that needs a
+    newer value (--sensor-attribution) uses its own copy under another `key`.
+
     Writes fit/out/project_state.json; returns {project, id, key}.
     """
+    slot = "base" if key == BASE_KEY else f"base_{key}"
     path = state_path("project")
     state = load_state(path)
     if "project" not in state:
@@ -59,19 +64,24 @@ def base_blueprint() -> dict:
                 "name": PROJECT, "description": "Anomaly Discovery agent on the Tennessee Eastman process"})["id"]
         save_state(path, state)
         log(f"project {state['project']} ({PROJECT})")
-    if "base" not in state:
-        found = [bp for bp in request("GET", f"{agents_base()}/blueprints?project_id={state['project']}&key={BASE_KEY}")["data"]
-                 if bp["blueprint_key"] == BASE_KEY]   # never a promoted ad-tep-qs-otr_…
+    if slot not in state:
+        found = [bp for bp in request("GET", f"{agents_base()}/blueprints?project_id={state['project']}&key={key}")["data"]
+                 if bp["blueprint_key"] == key]   # never a promoted ad-tep-qs-otr_…
         if found:
             bp = found[0]
-            log(f"reusing {BASE_KEY} in {state['project']} ({bp['id']})")
+            log(f"reusing {key} in {state['project']} ({bp['id']})")
         else:
             bp = request("POST", f"{agents_base()}/blueprints/ad/copy",
-                         body={"project_id": state["project"], "blueprint_key": BASE_KEY})
-            log(f"copied ad into {state['project']} as {BASE_KEY} ({bp['id']})")
-        state["base"] = {"id": bp["id"], "key": bp["blueprint_key"]}
+                         body={"project_id": state["project"], "blueprint_key": key})
+            log(f"copied ad into {state['project']} as {key} ({bp['id']})")
+        state[slot] = {"id": bp["id"], "key": bp["blueprint_key"]}
         save_state(path, state)
-    return {"project": state["project"], **state["base"]}
+    return {"project": state["project"], **state[slot]}
+
+
+def base_for(values: dict) -> dict:
+    """The copy a refit of these values runs on: the one Stage 4 fitted them on."""
+    return base_blueprint(ATTR_KEY if values.get("pca_per_sensor") else BASE_KEY)
 
 
 def load_dotenv() -> None:
@@ -204,6 +214,37 @@ def best_run(opt_state: dict) -> str:
     if not best:
         raise SystemExit("no completed optimization with a scored trial: run fit/optimize.py")
     return best[0]
+
+
+def derive(source: dict, values: dict, key: str, name: str, description: str) -> dict | None:
+    """A blueprint that is `source`'s promoted document with `values` changed, created in the
+    project: the same fitted detector (models.detection_head), nothing refitted. Only for
+    values the fit doesn't read (threshold, output_embeddings). None when this key can't
+    create blueprints (403; creating may not be open to free-trial organizations), so the
+    caller refits instead. A blueprint already made under `key` is reused."""
+    project = load_state(state_path("project"))["project"]
+    doc = request("GET", f"{agents_base()}/blueprints/{source['id']}")["document"]
+    doc = {k: v for k, v in doc.items() if k != "blueprint_id"}
+    doc.update(values={**doc["values"], **values}, name=name, description=description)
+    found = [bp for bp in request("GET", f"{agents_base()}/blueprints?project_id={project}&key={key}")["data"]
+             if bp["blueprint_key"] == key]
+    if found:
+        bp = found[0]
+        if bp["document"]["models"] != doc["models"]:
+            sys.exit(f"{key} ({bp['id']}) runs another detector than {source['key']}: delete it or pick another")
+        log(f"reusing {key} ({bp['id']})")
+    else:
+        try:
+            bp = request("POST", f"{agents_base()}/blueprints",
+                         body={"blueprint_key": key, "project_id": project, "yaml_document": json.dumps(doc)})
+        except SystemExit as e:
+            if "(403)" not in str(e):
+                raise
+            log(f"this key can't create blueprints: {str(e)[:200]}")
+            return None
+        log(f"created {key} ({bp['id']}): {source['key']}'s detector, "
+            + ", ".join(f"{k} {v}" for k, v in values.items()))
+    return {"id": bp["id"], "key": bp["blueprint_key"], "values": {**source["values"], **values}}
 
 
 def promote(opt_id: str, trial_id: str | None, key: str | None = None) -> dict:

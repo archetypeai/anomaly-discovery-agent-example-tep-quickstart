@@ -18,9 +18,9 @@ import argparse
 import json
 import subprocess
 import sys
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+from tep_common import FIT_OUT, REPO
+
 OUT = REPO / "eval_out" / "delivery"
 
 
@@ -30,7 +30,7 @@ def main() -> int:
                     help="alarm rule applied to the agent's labels, not an agent setting: windows "
                          "labelled anomaly in a row that ring an alarm (default: Stage 6's)")
     args = ap.parse_args()
-    state = REPO / "fit" / "out" / "operating_point_state.json"
+    state = FIT_OUT / "operating_point_state.json"
     if not state.exists():
         raise SystemExit("no operating point: run fit/operating_point.py first")
     op = json.loads(state.read_text())

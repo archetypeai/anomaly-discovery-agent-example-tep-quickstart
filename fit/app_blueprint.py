@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 """Stage 11, once -- a blueprint for app-serving: the winning configuration, embeddings on.
 
-    python3 fit/app_blueprint.py        # one 1-trial optimization (~5 min), then promote
+    python3 fit/app_blueprint.py        # seconds; a 1-trial refit (~5 min) where creating a blueprint is refused
 
 A package runs a blueprint exactly as promoted, and Stage 6's blueprint has
 `output_embeddings: false`, so its agents return no embeddings and the app's
-embedding view gets no live trail. A package takes no values, so an output
-is turned on where values are pinned: a second optimization that pins every value
-of Stage 6's winning trial (window, step, k, metric, PCA, threshold, features)
-plus `output_embeddings: true`, on the same library and validation files, with
-one trial. Promoting that trial gives a blueprint that is the winning
-configuration with embeddings on, promoted like any other (no copied
-document), which the bridge and fit/library_embeddings.py package.
+embedding view gets no live trail. A package takes no values, and a copy can't
+change a promoted blueprint's, so a new blueprint is created in the project from
+the winner's promoted document with `output_embeddings: true` (`POST
+/agents/blueprints`): the same fitted detector, nothing refitted. The bridge and
+fit/library_embeddings.py package it.
 
-The trial refits the detector, so it is a second artifact of the same
-configuration; its validation scores are printed next to the winner's, and
-fit/serve.py-style checks against Stage 8 are how to confirm it answers the same.
+Where this key can't create blueprints (403), a 1-trial optimization pins every
+value of the winning trial plus `output_embeddings: true` on the same files and is
+promoted instead: a refit, a second artifact of the same configuration, its
+validation scores printed next to the winner's.
 
 Writes fit/out/app_blueprint_state.json (resume: an optimization already
 started is polled, a trial already promoted is reused).
@@ -25,7 +24,7 @@ from __future__ import annotations
 import datetime
 import sys
 
-from atai import (COLUMN, NORMAL, ROLES, aggregate, agents_base, api_base, base_blueprint, example, load_dotenv,
+from atai import (COLUMN, NORMAL, ROLES, aggregate, agents_base, api_base, base_for, derive, example, load_dotenv,
                   load_state, log, manifest, request, save_state, state_path, upload_all, wait)
 
 
@@ -41,14 +40,22 @@ def main() -> int:
         sys.exit(f"{STATE} is for {state['source']}, not {winner['key']}: move it aside")
     state["source"] = winner["key"]
 
-    if "optimization" not in state:
+    if "blueprint" not in state and "optimization" not in state:
+        bp = derive(winner, {"output_embeddings": True}, f"{winner['key']}-emb",
+                    f"AD TEP quickstart, app-serving ({winner['key']} with embeddings on)",
+                    f"{winner['key']}'s detector and values with output_embeddings: true, for app-serving.")
+        if bp:
+            state.update(endpoint=api_base(), blueprint=bp)
+            save_state(STATE, state)
+
+    if "blueprint" not in state and "optimization" not in state:
         m = manifest()
         lib = [ROLES / f["file"] for f in m["library"]]
         val = [ROLES / f["file"] for f in m["validation"]]
         ids = upload_all(lib + val)
         pinned = {k: v for k, v in winner["values"].items() if k != "n_neighbors"}
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        body = {"name": f"ad-tep app {stamp}", "blueprint_id": base_blueprint()["id"],
+        body = {"name": f"ad-tep app {stamp}", "blueprint_id": base_for(winner["values"])["id"],
                 "primary": "anomaly.macro_f1",
                 "overrides": {"values": {**pinned, "output_embeddings": True}},
                 # the search space can't be empty: k, with the winner's one value
