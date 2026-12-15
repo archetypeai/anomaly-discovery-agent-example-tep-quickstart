@@ -1,5 +1,10 @@
 # Anomaly Discovery on the Tennessee Eastman Process: quickstart
 
+> **Sensor attribution** (`--sensor-attribution` in Stage 4) needs an `ad` that lists the
+> `attribution` value (`GET /api/agents/blueprints/ad`); production didn't yet on 2026-12-14.
+> The expected outputs below are from production without it. Where `ad` lacks the value, leave
+> the flag out: every stage runs as before, and Stage 9b has nothing to read.
+
 ## TL;DR
 
 - **What:** an agent that watches a chemical plant's 33 process variables,
@@ -22,14 +27,15 @@
 | 0 | download the dataset (1.4 GB) and convert it | ~7 min |
 | 1a–1c | check the raw data, cut it into runs, check again | ~50 s |
 | 2–3 | build the files the platform receives, and check them | ~1 s |
-| 4 | **Optimize:** fit on the normal runs, score 2 settings on validation | 8 min |
+| 4 | **Optimize:** fit on the normal runs, with sensor attribution on, and score 2 settings on validation | 8 min |
 | 5 | **promote** the best setting, and score normal data it has never seen (`val_normal`) | 3 min |
-| 6 | **set the operating point:** the threshold for a false-alarm budget, from those scores alone, pinned in the agent | 8 min |
+| 6 | **set the operating point:** the threshold for a false-alarm budget, from those scores alone, pinned in the agent | 3 min |
 | 7 | **test** that agent once with the Evals API | 4 min |
 | 8 | **deliver:** package it, deploy it in batch, run a session over each delivery file | 3 min |
 | 9 | **score** the delivery against the held-back labels, and check the budget held | seconds |
+| 9b | **which sensors** the agent puts first for each fault, against the sensors each fault acts on | seconds |
 | 10 | **serve:** the same package deployed for serving, answering one window per query in a session, checked against Stage 8 | ~1–4 min |
-| 11 | optional: **watch it live**, the delivery replayed through a serving session ([`app-serving/`](app-serving/README.md)) | ~5 min once (the app's blueprint), then ~2 min a run |
+| 11 | optional: **watch it live**, the delivery replayed through a serving session ([`app-serving/`](app-serving/README.md)) | seconds once (the app's blueprint), then ~2 min a run |
 
   About **35 minutes** end to end, 27 of them on the platform. Platform times
   vary with load; Stages 4–10 were measured on production on 2026-12-02. On the free
@@ -42,13 +48,19 @@
   per-run overrides, so anything a later stage needs, such as scores in the
   output, is pinned in Stage 4's optimization.
 
+- **Which sensors drove a score:** with sensor attribution, every output row also has a
+  `sensor_score_<tag>` column for each of the 33 tags, splitting the window's score by
+  sensor. It is fitted into the agent in Stage 4, and Stage 9b checks it against what
+  each fault is known to act on.
+
 - **The platform lifecycle** (Agent Lifecycle 2.0): everything lives in one
   **project**. The quickstart copies the canonical `ad` blueprint into it,
   optimizes the copy, promotes the best trial, sets its threshold for a
   false-alarm budget, tests it, then **packages** it
   (models resolved once), **deploys** the package as `batch` or `serving`, and
   runs **sessions** on the deployment: a batch session runs over input files, a
-  serving session answers `/query`. No step makes an admin-only call. Moving from
+  serving session answers `/query`. No step needs an admin key: Stages 6 and 11 create a
+  blueprint, which a Developer key may, and refit where that's refused. Moving from
   bundles and instances: [MIGRATION.md](MIGRATION.md).
 
 ```mermaid
@@ -153,6 +165,9 @@ the newest Python it finds and says so if there is none.
   (`env -u ATAI_API_KEY -u ATAI_API_ENDPOINT python3 …`). `./setup.sh` checks this: when
   your shell sets either one to a different value than `.env`, it names the variable to
   unset instead of saying `ready`.
+- **Sensor attribution** needs a deployment whose `ad` lists `attribution` and
+  `pca_per_sensor` (`GET /api/agents/blueprints/ad`). Where it doesn't, run Stage 4
+  without `--sensor-attribution`.
 - **The project** is created by Stage 4 the first time, named `AD TEP quickstart`
   (`PROJECT` in `fit/atai.py`), or reused if you already have one of that name.
   Its id and its copy of `ad` are kept in `fit/out/project_state.json`. The one
@@ -197,6 +212,14 @@ else), and then these defaults change, each script saying so when it starts:
 | 8 `fit/deliver.py` | `--parallel 5` | `--parallel 3` | 3 jobs at once |
 | 11 `fit/library_embeddings.py` | 4 sessions at a time | 3 | 3 jobs at once |
 
+**Stages 6 and 11 refit on the free trial.** Elsewhere they create a blueprint from a
+promoted one with one value changed (the threshold; `output_embeddings`), which takes
+seconds. The free trial refuses creating blueprints (`403 capability_locked: Creating
+blueprints is not available in the free trial`), so both run a 1-trial optimization
+instead, pinning every value of the trial plus the new one, and promote it: about 5
+minutes each, with the same scores (the fit is deterministic). Each says so when it
+starts (`this key can't create blueprints: …`); nothing to set.
+
 A flag you give wins (`--pieces 1`). Stage 7 with `--pieces 2` loses only the
 windows across a cut (5 per cut, 15 in all); they span two runs, so they are
 abstained either way, but the platform's macro-F1 counts an abstention as a miss,
@@ -205,8 +228,9 @@ clock: keep other jobs, `app-serving/` included, off the account while Stages 5
 to 8 run, and run `fit/library_embeddings.py` before starting `app-serving/`,
 since its serving deployment holds one of the 3 slots for as long as it runs.
 
-Measured on the free trial on 2026-12-02, beside production the same day; both gave
-the same scores, threshold and results at every stage:
+Measured on the free trial on 2026-12-02, beside production the same day, when both
+refitted in Stages 6 and 11; both gave the same scores, threshold and results at every
+stage:
 
 | stage | free trial | production |
 |---|---|---|
@@ -230,6 +254,11 @@ blueprints belong to the account that made them, so a stage stops at once when
 your key can't see the recorded project. Without `fit/out/project_state.json`,
 Stage 4 finds your `AD TEP quickstart` project by name, or creates it, and reuses
 its copy of `ad`. Every script runs from the repo root and is safe to rerun.
+
+To keep this repo's state, set `AD_TEP_OUT` instead of moving `fit/out/`: every stage
+then keeps its ids and state in that folder (`export AD_TEP_OUT=$PWD/fit/out.mine`).
+Move `eval_out/` aside all the same: Stages 5, 6 and 8 reuse an output that is already
+there rather than scoring again.
 
 ### Stage 0: download
 
@@ -316,12 +345,21 @@ It checks:
 ### Stage 4: Optimize
 
 ```sh
-python3 fit/optimize.py
+python3 fit/optimize.py --sensor-attribution
 ```
 
+**`--sensor-attribution`** fits an agent that says which sensors made each score. It
+sets `attribution: true`, and each output row then has a `sensor_score_<tag>` column per
+tag next to the score; [below](#which-sensors-drove-a-score-sensor-attribution) is how
+to read them. It is chosen here, when the agent is fitted, not afterwards: the split
+needs a detector whose PCA was fitted for each sensor separately (`pca_per_sensor:
+true`). Without the flag, `python3 fit/optimize.py` fits the agent as before, and every
+later stage works the same, without the split.
+
 1. **Project:** create the project `AD TEP quickstart` (or reuse yours of that
-   name) and copy the canonical `ad` blueprint into it as `ad-tep-qs`
-   (`POST /api/projects`, `POST /api/agents/blueprints/ad/copy`). An
+   name) and copy the canonical `ad` blueprint into it as `ad-tep-qs-attr`
+   (`ad-tep-qs` without the flag; a copy made before `ad` had the attribution values
+   can't take them) (`POST /api/projects`, `POST /api/agents/blueprints/ad/copy`). An
    optimization lands in its blueprint's project, and so does everything made
    from it; a deployment needs one. **Writes:** `fit/out/project_state.json`.
 2. **Upload** the 40 library files and 2 validation files once. The ids are cached
@@ -346,11 +384,39 @@ otr_…  completed {"n_neighbors": 5}   macro_f1 0.8547  foreground_macro_f1 0.8
 otr_…  completed {"n_neighbors": 10}  macro_f1 0.8540  foreground_macro_f1 0.8703  detection_recall 0.7720  detection_precision 0.9974
 ```
 
-k = 5 wins by 0.0007, a tie in practice. The threshold pinned here (1.215) only
-labels windows so that macro-F1 can rank the settings; Stage 6 sets the agent's.
+k = 5 wins by 0.0007, a tie in practice. These are without `--sensor-attribution`. With
+it, our run's k = 5 scored macro-F1 0.8526 (detection recall 0.7735), 0.002 under. The
+threshold pinned here (1.215) only labels windows so that macro-F1 can rank the settings;
+Stage 6 sets the agent's.
 Try others with `--new` and
 `--window`, `--step`, `--k`, `--metric`, `--pca`, `--threshold LOW:HIGH`,
 `--features`, `--trials`. **Writes:** `fit/out/optimize_<optimization id>.json`.
+
+#### Which sensors drove a score: sensor attribution
+
+With `--sensor-attribution`, every output row gets a `sensor_score_<tag>` column per tag
+(`sensor_score_xmeas_1` … `sensor_score_xmv_11`), the window's score split by sensor.
+
+- **They add up to `anomaly_score − 1`, not to the score.** A score of 1 is "as dense as
+  its nearest normal windows", nothing unusual; only the part above it is split. Divide
+  each by `anomaly_score − 1` to read it as a share.
+- **A negative score pulls the window toward normal:** that sensor made it look more like
+  its nearest normal windows, not less.
+- **A sensor is its Omega embedding and its 4 statistics together.** The split says which
+  sensor, not whether its shape or its level.
+- **Why the baseline of 1.** For each sensor, the agent takes its share of the window's
+  distances to its nearest normal windows, times the score, minus the share those
+  neighbours give the same sensor among their own. Summed over sensors, that is the score
+  minus 1, so an ordinary window has almost nothing to hand out.
+
+**What it changes in the fit.** With PCA per sensor, `pca_components` counts components
+for each of the 33 tags, so the flag fits 1 per sensor where the run without it fits 16
+in all. In our run (k 5), validation macro-F1 fell as the count grew: 0.8526 at 1,
+0.8483 at 2, 0.8335 at 4, 0.7944 at 16; the agent without attribution scores 0.8547.
+**What it needs:** `metric` `l1` or `l2` (here `l2`) and PCA per sensor, both set by the
+flag. A split the agent can't make doesn't fail the session: it only posts a warning event
+(`sensor attribution skipped: …`) and leaves the columns empty, so Stage 9b checks every
+output before reading it.
 
 ### Stage 5: promote, then score normal data it has never seen
 
@@ -425,11 +491,15 @@ windows is more than one a day, yet three in a row rarely happens on normal data
    (`your threshold 1.2 would have rung 2 false alarm(s) in 19.2 days, 0.73 a week`),
    and Stage 9 reports the delivery's false alarms with no budget to check them against.
 2. **Pin it in the agent.** `predicted_label` comes from the blueprint's threshold, and
-   a package carries no values. A promoted blueprint's threshold can't be changed on
-   its own either: copying it with `overrides.values.threshold` is refused, because
-   the fitted detector is only consistent with the values it was fitted under. So a
-   1-trial optimization pins every value of Stage 5's trial with the chosen
-   threshold, on the same files, and its trial is promoted.
+   a package carries no values. A promoted blueprint's threshold can't be changed on a
+   copy either (`overrides.values.threshold` is refused). The fit doesn't read the
+   threshold, though: it is only compared with each score. So Stage 6 creates a new
+   blueprint in the project from Stage 5's promoted document (`POST /agents/blueprints`)
+   with only `values.threshold` changed: the same fitted detector, nothing refitted,
+   in a second. It needs a Developer or Admin key; where creating blueprints is
+   refused (403, as on the free trial), a 1-trial optimization pins every value of
+   Stage 5's trial with the chosen threshold instead, on the same files, and its trial
+   is promoted (~6 min more).
 3. **Check** the new blueprint on `val_normal` against Stage 5's output: the same
    scores, and every label `anomaly` exactly when the score is over the threshold.
 
@@ -448,10 +518,9 @@ val_normal: 1,150 windows over 19.2 days; an alarm is 3 windows in a row over th
 budget -> threshold: 1 false alarm(s) a week over val_normal's 2.7 weeks = 2.7, so at most 2 alarm(s);
   the lowest threshold at which val_normal rings no more than 2 is 1.189 (it rings 2);
   pinned as the blueprint's values.threshold = 1.189
-otr_…: validation macro_f1 0.8565, recall 0.7915, precision 0.9796
-promoted otr_… -> ad-tep-qs-otr_… (blp_…)
+created ad-tep-qs-otr_…-t1p189 (blp_…): ad-tep-qs-otr_…'s detector, threshold 1.189
 
-operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_… (blp_…)
+operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_…-t1p189 (blp_…)
   in the blueprint: threshold 1.189 (values.threshold): every window scored over it is labelled anomaly, in batch and in serving
   not in the blueprint, not an AD agent setting: 3 windows in a row, counted where the labels are read (Stage 9 and fit/serve.py read it from operating_point_state.json; the app's SUSTAIN is 3)
 check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 windows labelled anomaly; 0 labels disagree with score > threshold
@@ -474,9 +543,10 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   alone couldn't give it. Above 1.189 the count hardly falls (2 up to 1.219); below it,
   it climbs fast (7 at 1.168). `--false-alarms-per-day 0.1` allows 1 and picks 1.243.
   Stage 9 checks the budget on the delivery in the unit it was set in.
-- **The refit changes only the labels:** its scores are identical to Stage 5's. The
-  threshold isn't used to fit the detector, only to label its scores, but the
-  platform ties a fitted model to every value it was fitted under.
+- **Only the labels change:** the new blueprint runs Stage 5's own fitted detector, so
+  its scores are identical to Stage 5's, sensor scores included. The threshold isn't
+  used to fit the detector, only to label its scores. (A refit, where creating is
+  refused, gives the same scores too: the fit is deterministic.)
 - **What ends up in the agent:**
 
   | flag | becomes | where it lives |
@@ -490,7 +560,7 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   set -a; source .env; set +a
   BP=$(jq -r .blueprint.id fit/out/operating_point_state.json)
   curl -s "${ATAI_API_ENDPOINT%/api}/api/agents/blueprints/$BP" -H "Authorization: Bearer $ATAI_API_KEY" \
-    | jq .source.values.threshold                      # 1.189
+    | jq .document.values.threshold                    # 1.189
   ```
 - **`val_normal` covers 19 days,** so a budget below one alarm in that time can't be
   told apart from zero: the script says so and picks the threshold that rings none.
@@ -510,7 +580,7 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   `test_state.json` and `deliver_state.json` in `fit/out/` aside and rerun Stages 6
   to 9: the agent changes, so its test and its delivery are redone.
 
-About 8 minutes, 5 of them the optimization. **Writes:**
+About 3 minutes, nearly all of it the check's session (about 9 where Stage 6 refits). **Writes:**
 `fit/out/operating_point_state.json` and `eval_out/calibration/ad-output-val_normal-check.csv`.
 
 ### Stage 7: test once
@@ -573,6 +643,10 @@ python3 fit/deliver.py
    is a batch job, followed with `/sessions/{id}/events`.
 4. **Download** each output from `/sessions/{id}/results`, checking it covers its
    input in full.
+5. **With `--sensor-attribution` in Stage 4, check the split:** no `sensor attribution
+   skipped` event in the session, every valid window with its 33 sensor scores, and the
+   scores adding up to `anomaly_score − 1`. A split the agent can't make doesn't fail
+   the session, so a file that fails here is not kept, and a rerun delivers it again.
 
 **Expect:** `package pkg_… on ad-tep-qs-otr_…`, `batch deployment dpl_…`, four `session ses_…` lines, four
 `verified: output covers the full input (100.0%)`, then `4 outputs in
@@ -580,8 +654,9 @@ eval_out/delivery`. `sampling-rate variance` warnings in a run's log (about 5 wi
 per run boundary) are expected: each file joins its runs with a one-day gap, and the
 platform marks any window across a gap invalid on purpose. Don't raise
 `sample_rate_interval_tolerance` to silence them: the platform would then score windows
-that span two separate runs. **Writes:** `eval_out/delivery/ad-output-*.csv` and
-`fit/out/deliver_state.json`.
+that span two separate runs. **Writes:** `eval_out/delivery/ad-output-*.csv` (with
+`--sensor-attribution` in Stage 4, a `sensor_score_<tag>` column per tag after
+`anomaly_score`) and `fit/out/deliver_state.json`.
 
 **On the free trial** it runs 3 files at a time (`--parallel 3`,
 [above](#on-the-free-trial)).
@@ -689,6 +764,74 @@ sustain is never part of the agent: count windows in a row where you read its la
 as Stage 9, Stage 10 and the app do (the app's is `SUSTAIN` in
 `app-serving/src/lib/stores/tep.svelte.js`).
 
+### Stage 9b: which sensors drove each fault
+
+```sh
+python3 fit/attribution.py            # a root sensor counts when among the agent's top 3
+python3 fit/attribution.py --top 5
+```
+
+Offline, from Stage 8's outputs of an agent fitted with `--sensor-attribution`.
+
+1. **Check every output:** each valid window has its 33 sensor scores, and they add up to
+   `anomaly_score − 1`. It stops on the first that doesn't.
+2. **Rank the sensors per faulty run:** over the windows of the run the agent flagged (over
+   Stage 6's threshold, after onset), each sensor's scores are added up, as shares.
+3. **Against what each fault acts on.** Eight faults have a known cause among the 33 tags,
+   by the Downs & Vogel variable list:
+
+   | fault | what changes | root sensors |
+   |---|---|---|
+   | IDV 1 | A/C feed ratio | `xmeas_1` (A feed), `xmeas_4` (A and C feed), `xmv_3`, `xmv_4` (their valves) |
+   | IDV 4, 11, 14 | reactor cooling water | `xmeas_9` (reactor temperature), `xmeas_21` (its cooling water outlet), `xmv_10` (its valve) |
+   | IDV 5, 12 | condenser cooling water | `xmeas_11` (separator temperature), `xmeas_22` (its cooling water outlet), `xmv_11` (its valve) |
+   | IDV 6 | A feed loss | `xmeas_1`, `xmv_3` |
+   | IDV 7 | C header pressure | `xmeas_4`, `xmv_4` |
+
+   For each, how many flagged runs have a root sensor in the agent's top 3. The other
+   faults (random variation, sticking valves, unknown causes) are listed with the sensor
+   the agent most often puts first, unchecked.
+
+**Expect** (our run with `--sensor-attribution`, 2026-12-14, on a deployment whose `ad`
+has it; threshold 1.176; an excerpt):
+
+```
+ad-output-full_chunk_001.csv: 2,415 valid windows; sensor scores add up to anomaly_score - 1 within 4e-06
+…
+  IDV    type                             runs  most often first        root sensor in top 3
+  idv_01 step  A/C feed ratio                4  xmv_3 (4)                             4 of 4
+  idv_04 step  reactor coolant temp          4  xmv_10 (4)                            4 of 4
+  idv_05 step  condenser coolant temp        4  xmv_11 (4)                            4 of 4
+  idv_06 step  A feed loss                   4  xmv_10 (4)                            0 of 4
+  idv_07 step  C header pressure             4  xmv_4 (4)                             4 of 4
+  idv_10 rand  C feed temp                   4  xmeas_18 (4)
+  idv_11 rand  reactor coolant temp          4  xmv_10 (4)                            4 of 4
+  idv_12 rand  condenser coolant temp        4  xmeas_22 (3), xmv_10 (1)                3 of 4
+  idv_14 stick reactor coolant valve         4  xmv_10 (4)                            4 of 4
+  …
+faults with a known root: a root sensor in the agent's top 3 in 27 of 32 flagged runs
+```
+
+- **Where the cause is a feed or a cooling loop, the agent names it.** IDV 1 splits its
+  score between the A feed valve and flow (`xmv_3` 41%, `xmeas_1` 41%); the reactor
+  cooling faults (IDV 4, 11, 14) put the reactor cooling valve `xmv_10` first in every
+  run, IDV 4 almost all of its score.
+- **The sensor that moved most can be the controllers' answer, not the cause.** IDV 6
+  (A feed loss) puts `xmv_10` first, 55–70% of the score, then the condenser cooling
+  valve: the plant's control loops react hardest in the reactor's cooling. The A feed
+  valve `xmv_3` comes 4th to 6th, the A feed flow `xmeas_1` about 17th. Read the split
+  as where the plant moved away from normal running, then trace it back.
+- **The faults without a known cause still point one way.** Each detected one puts the
+  same sensor first in all 4 runs (IDV 2 `xmeas_10`, IDV 10 `xmeas_18`, IDV 13
+  `xmeas_16`, IDV 16 `xmeas_19`, IDV 17 `xmeas_21`, IDV 19 `xmeas_5`, IDV 20 `xmv_5`);
+  the undetectable IDV 3, 9 and 15 don't.
+
+The same run's Stage 9: 80.2% mean detection (93.5% without IDV 3, 9 and 15), macro
+AUROC 0.905, 71 of 80 runs, and 3 false alarms in 27.7 days (0.76 a week): the budget
+held. Attribution costs no detection: without it, 79.8%, 0.903, 71 of 80.
+
+**Writes:** `eval_out/delivery/attribution.json`.
+
 ### Stage 10: serve it, one window per query
 
 ```sh
@@ -723,8 +866,9 @@ times below.
    between queries, so a query holds the whole window, and the timestamps are
    sample positions within it.
 4. **Every answer against Stage 8:** the label, the score (to within 10⁻⁴
-   relative), and each run's first sustained alarm (3 consecutive anomaly
-   windows).
+   relative), each run's first sustained alarm (3 consecutive anomaly
+   windows), and with `--sensor-attribution` every sensor score (to within 10⁻⁴). Our
+   run with it: `all 33 sensor scores within 1e-4 in 230/230`, median 242 ms a query.
 5. **Cleanup:** the session is cancelled, the deployment stopped, and the session,
    deployment and package deleted, however the replay ends (Ctrl-C, SIGTERM and SIGHUP included; a second signal waits for it).
    Each is tried even if one before it fails; anything left stays in
@@ -762,7 +906,7 @@ window; a summary).
 ### Stage 11 (optional): watch it live, served from the platform
 
 ```sh
-python3 fit/app_blueprint.py          # after each Stage 6: its configuration with embeddings on (~5 min)
+python3 fit/app_blueprint.py          # after each Stage 6: its blueprint with embeddings on (seconds)
 python3 fit/library_embeddings.py     # optional: the embedding view, already committed (~10–15 min)
 cd app-serving && npm install
 npm run dev                           # broker + serving bridge + replayer + web
@@ -794,13 +938,13 @@ gives it back on `npm run stop`.
   delivery file would grow to hundreds of MB: one delivery file's output was 327
   MB). A bundle could switch it on for one run; a package has no values, so an
   output is on or off in the blueprint itself, from the moment it is promoted.
-  Registering an edited copy of Stage 6's blueprint takes the admin role, and
-  copying it with `output_embeddings: true` as an override is refused (a blueprint
-  with a fitted detector takes no value override), so
-  `fit/app_blueprint.py` gets there without one: a 1-trial optimization in the
-  same project with every winning value pinned plus `output_embeddings: true`,
-  promoted like Stage 6's. The trial refits the detector on the same library; its
-  validation score is printed next to the winner's (0.8547 for both). See
+  Copying Stage 6's blueprint with `output_embeddings: true` as an override is
+  refused (a blueprint with a fitted detector takes no value override), so
+  `fit/app_blueprint.py` creates a blueprint from its promoted document with
+  `output_embeddings: true`, as Stage 6 does with the threshold: Stage 6's own fitted
+  detector and threshold, nothing refitted, in seconds. (Where creating blueprints is
+  refused, as on the free trial, it refits in a 1-trial optimization instead, ~5
+  min.) See
   [app-serving/README.md](app-serving/README.md#the-apps-blueprint-the-winning-configuration-with-embeddings-on).
 - **It belongs to one Stage 6 blueprint.** `fit/app_blueprint.py` records which
   promoted blueprint it copied (`source` in `fit/out/app_blueprint_state.json`),
@@ -810,6 +954,10 @@ gives it back on `npm run stop`.
   5, run `fit/app_blueprint.py` again: `fit/library_embeddings.py` stops with
   `no app-serving blueprint for this promoted blueprint` until you do, and the
   bridge serves Stage 6's blueprint without embeddings.
+- **Which sensors:** with `--sensor-attribution` in Stage 4, the **Sensors** view shows
+  the agent's own split of the score by tag, for the open episode and the latest
+  window, and the Detections log names each episode's top two
+  ([app-serving/README.md](app-serving/README.md#which-sensors-the-agents-own-split)).
 - **Pace:** a window every 8 samples, the optimized step that every stage uses,
   so the app's alarms are Stage 8's, window for window; a run takes about 2
   minutes.
@@ -917,8 +1065,8 @@ curl -s "${ATAI_API_ENDPOINT%/api}/api/agents/deployments?status=ready&limit=100
 
 The numbers above are our run on production through Agent Lifecycle 2.0
 (project, packages, deployments, sessions) at step 8, on 2026-12-02, with a
-member (developer) key: no step makes an admin-only call
-(registering a blueprint, or choosing a promoted blueprint's key). `fit/out/` and
+member (developer) key: no step makes an admin-only call (choosing a promoted
+blueprint's key, say). Stage 6 refitted then; it now creates the blueprint. `fit/out/` and
 `eval_out/` hold that run's ids and outputs. The library view in
 `app-serving/static/` was recomputed for this configuration and threshold (1.189) on
 the free trial the same day; production gave the same 2,280 scores (0.949–1.108,
@@ -967,6 +1115,7 @@ differs in your data or setup, and the expected outputs above show at which stag
 | `fit/deliver.py` | Stage 8 |
 | `fit/score_delivery.py`, `fit/evaluate_detection.py`, `fit/tep_common.py` | Stage 9 |
 | `fit/tune_threshold.py` | Stage 9, optional: what other budgets would have done, and whether each held |
+| `fit/attribution.py` | Stage 9b: which sensors the agent puts first per fault, against each fault's root sensors |
 | `fit/serve.py` | Stage 10: the tested blueprint served, delivery runs replayed one window per query, every answer checked against Stage 8 |
 | `fit/app_blueprint.py`, `fit/library_embeddings.py`, `app-serving/` | Stage 11: the app's blueprint (embeddings on); the reference library's embeddings; the live app, served from the platform ([README](app-serving/README.md)) |
 | `fit/cleanup.py` | delete the sessions, deployments and packages Stages 5 to 11 left on the platform (`--yes`) |
