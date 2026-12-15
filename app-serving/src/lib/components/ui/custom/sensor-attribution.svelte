@@ -19,8 +19,9 @@
 	let { tep, class: className = '' } = $props();
 	const s = $derived(tep.state);
 
-	/** How many tags each reading shows. */
-	const SHOW = 6;
+	/** How many tags each reading shows: five each keeps both readings in the
+	 *  plant view's slot on a laptop screen, with no scrolling. */
+	const SHOW = 5;
 
 	const episode = $derived(s.detections.at(-1));
 	const latest = $derived(s.scores.at(-1));
