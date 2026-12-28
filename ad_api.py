@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Minimal stdlib-only client for the Archetype AI Agents API (Agent Lifecycle 2.0).
+"""The Archetype AI Agents API (Agent Lifecycle 2.0) calls this example makes, on the official
+python client (https://github.com/archetypeai/python-client, `pip install archetypeai`).
 
 Auth and endpoint come from the environment, with a local .env loaded if
 present: ATAI_API_KEY, ATAI_API_ENDPOINT.
@@ -11,17 +12,28 @@ answers `/query`, one request at a time, until it is cancelled.
 """
 from __future__ import annotations
 
-import http.client
-import json
 import os
 import re
 import sys
+import tempfile
 import time
-import urllib.error
-import urllib.request
-import uuid
+
+import requests
+from archetypeai import ApiError, ArchetypeAI
 
 TERMINAL = {"completed", "failed", "cancelled"}
+RETRY_CODES = (502, 503, 504)
+_CLIENT: ArchetypeAI | None = None
+
+
+def client() -> ArchetypeAI:
+    """One client per run. `agent_skills` tells the platform these calls come from the agent
+    skills and their examples."""
+    global _CLIENT
+    if _CLIENT is None:
+        _CLIENT = ArchetypeAI(os.environ["ATAI_API_KEY"], api_endpoint=api_base(), client="agent_skills")
+    return _CLIENT
+
 
 def load_dotenv(path: str = ".env") -> None:
     if not os.path.exists(path):
@@ -88,14 +100,14 @@ def sessions_url(session_id: str = "") -> str:
     return f"{base}/{session_id}" if session_id else base
 
 
-def _wait_for(url: str, status: str, waiting: str, timeout_s: int, every_s: int = 3) -> dict:
-    obj = request("GET", url)
+def _wait_for(get, object_id: str, status: str, waiting: str, timeout_s: int, every_s: int = 3) -> dict:
+    obj = call(get, object_id)
     t0 = time.time()
     while obj["status"] == waiting:
         if time.time() - t0 > timeout_s:
             raise SystemExit(f"{obj['id']} still {waiting} after {timeout_s} s")
         time.sleep(every_s)
-        obj = request("GET", url)
+        obj = call(get, object_id)
     if obj["status"] != status:
         raise SystemExit(f"{obj['id']} is {obj['status']}, not {status}: {obj.get('error')}")
     return obj
@@ -107,12 +119,11 @@ def create_package(blueprint_id: str, name: str) -> dict:
     The package lands in its blueprint's project; deploying needs one. Record its
     id before `package_ready`, so a build that fails or is interrupted can still
     be deleted."""
-    return request("POST", packages_url(), body={
-        "blueprint_ids": [blueprint_id], "target": {"kind": "platform"}, "name": name})
+    return call(client().agents.packages.create, blueprint_id, name=name)
 
 
 def package_ready(package_id: str, timeout_s: int = 600) -> dict:
-    return _wait_for(packages_url(package_id), "ready", "building", timeout_s, every_s=5)
+    return _wait_for(client().agents.packages.get, package_id, "ready", "building", timeout_s, every_s=5)
 
 
 def deploy(package_id: str, kind: str) -> dict:
@@ -120,106 +131,89 @@ def deploy(package_id: str, kind: str) -> dict:
 
     A batch deployment is ready at once; a serving one is placed on a worker
     first, usually within seconds. Record its id before `deployment_ready`."""
-    return request("POST", deployments_url(), body={"package_id": package_id, "kind": kind})
+    return call(client().agents.deployments.create, package_id, kind=kind)
 
 
 def deployment_ready(deployment_id: str, timeout_s: int = 600) -> dict:
-    return _wait_for(deployments_url(deployment_id), "ready", "deploying", timeout_s)
+    return _wait_for(client().agents.deployments.get, deployment_id, "ready", "deploying", timeout_s)
 
 
 def open_session(deployment_id: str, file_ids: list[str] | None = None) -> dict:
     """A batch session over `file_ids` (one output per input), or a serving
     session when there are none."""
-    body = {"deployment_id": deployment_id}
-    if file_ids:
-        body["connectors"] = {"source": [{"type": "file", "id": f, "format": "csv"} for f in file_ids]}
-    return request("POST", sessions_url(), body=body)
+    source = [{"type": "file", "id": f, "format": "csv"} for f in file_ids] if file_ids else None
+    return call(client().agents.sessions.create, deployment_id, source=source)
 
 
 def wait_running(session_id: str, timeout_s: int = 600) -> dict:
     """A serving session takes queries once it is `running`."""
-    return _wait_for(sessions_url(session_id), "running", "pending", timeout_s)
+    return _wait_for(client().agents.sessions.get, session_id, "running", "pending", timeout_s)
 
 
 def end_session(session_id: str) -> None:
     """Cancel a session that is still going, then delete it."""
-    if request("GET", sessions_url(session_id))["status"] not in TERMINAL:
-        request("POST", f"{sessions_url(session_id)}/cancel", body={}, idempotent=True)
-    request("DELETE", sessions_url(session_id), raw=True)
+    sessions = client().agents.sessions
+    if call(sessions.get, session_id)["status"] not in TERMINAL:
+        call(sessions.cancel, session_id, idempotent=True)
+    call(sessions.delete, session_id)
 
 
 def end_deployment(deployment_id: str) -> None:
     """Stop a deployment that is still up, then delete it."""
-    if request("GET", deployments_url(deployment_id))["status"] not in ("stopped", "failed"):
-        request("POST", f"{deployments_url(deployment_id)}/stop", body={}, idempotent=True)
-    request("DELETE", deployments_url(deployment_id), raw=True)
+    deployments = client().agents.deployments
+    if call(deployments.get, deployment_id)["status"] not in ("stopped", "failed"):
+        call(deployments.stop, deployment_id, idempotent=True)
+    call(deployments.delete, deployment_id)
 
 
-def request(method: str, url: str, body=None, headers=None, raw: bool = False,
-            retries: int = 4, idempotent: bool | None = None):
-    """Call the API, retrying transient network failures.
+def call(method, *args, idempotent: bool = False, retries: int = 4, **kwargs):
+    """Call a client method, retrying transient failures past the client's own 3 attempts.
 
-    Polls run for hours, and a single DNS hiccup or socket timeout used to kill
-    the whole client while the platform job carried on running unattended — the
-    job then finished with nobody to download its output. Only *network* errors
-    retry; an HTTP status is a real answer from the server and still exits.
+    Polls run for hours, and a single DNS hiccup or socket timeout must not kill the script
+    while the platform job carries on with nobody to download its output. Only an outage
+    retries (no answer, or a 502-504); any other HTTP status is a real answer and exits.
 
-    Only idempotent calls retry: GET, HEAD and DELETE, or a POST the caller marks
-    `idempotent` (cancel, stop, a serving query). A create whose response was lost
-    may still have created its object, and resending it would make a second one
-    that nothing records, such as a serving deployment holding a worker.
+    A create whose response was lost may still have created its object, and resending it
+    would make a second one that nothing records, such as a serving deployment holding a
+    worker. So a POST that may have been applied exits too, unless the caller marks it
+    `idempotent` (cancel, stop, a serving query, an upload).
     """
-    if idempotent is None:
-        idempotent = method in ("GET", "HEAD", "DELETE")
-    if not idempotent:
-        retries = 0
-    data = json.dumps(body).encode() if body is not None else None
+    what = getattr(method, "__qualname__", str(method))
     for attempt in range(retries + 1):
-        req = urllib.request.Request(url, data=data, method=method)
-        req.add_header("Authorization", f"Bearer {os.environ['ATAI_API_KEY']}")
-        if body is not None:
-            req.add_header("Content-Type", "application/json")
-        for k, v in (headers or {}).items():
-            req.add_header(k, v)
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                payload = resp.read()
-                return payload if raw else json.loads(payload or b"null")
-        except urllib.error.HTTPError as e:
-            sys.exit(f"{method} {url} failed ({e.code}): {e.read().decode(errors='replace')}")
-        except (urllib.error.URLError, TimeoutError, ConnectionError,
-                http.client.HTTPException) as e:
-            # http.client.IncompleteRead / RemoteDisconnected: the body was cut off
-            # mid-transfer. Seen once in ~120 downloads; it killed the worker
-            # because it is not a URLError. Retry like any other network fault.
-            if attempt == retries:
-                sys.exit(f"{method} {url} failed after {retries + 1} attempts: {e}")
+            return method(*args, **kwargs)
+        except ApiError as e:
+            if e.status_code is not None and e.status_code not in RETRY_CODES:
+                sys.exit(f"{what} failed ({e.status_code}): {e}")
+            if attempt == retries or (e.may_have_succeeded and not idempotent):
+                sys.exit(f"{what} failed after {attempt + 1} attempt(s): {e}")
             wait = 5 * (2 ** attempt)
-            print(f"  network error ({e}); retrying in {wait}s "
-                  f"[{attempt + 1}/{retries}]")
+            print(f"  {what}: no answer ({str(e)[:200]}); retrying in {wait}s [{attempt + 1}/{retries}]")
             time.sleep(wait)
 
 
+def request(method: str, url: str, body=None, raw: bool = False, idempotent: bool = False):
+    """One call by its URL, as the platform's HTTP docs write it, through the client's own
+    request helpers (its key, tag and retries). `raw` returns the bytes of a GET."""
+    api = client().agents.sessions                # any of the client's APIs carries the helpers
+    if method == "GET":
+        return call(api.requests_download, url).content if raw else call(api.requests_get, url)
+    if method == "DELETE":
+        return call(api.requests_delete, url)
+    return call(api.post_json, url, {} if body is None else body, idempotent=idempotent)
+
+
 def upload_file(path: str, rename: str | None = None) -> dict:
-    """POST a file to /api/files as multipart/form-data."""
-    boundary = uuid.uuid4().hex
-    filename = rename or os.path.basename(path)
-    content = open(path, "rb").read()
-    body = b"".join([
-        f"--{boundary}\r\n".encode(),
-        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode(),
-        b"Content-Type: text/csv\r\n\r\n",
-        content,
-        f"\r\n--{boundary}--\r\n".encode(),
-    ])
-    req = urllib.request.Request(f"{api_base()}/files", data=body, method="POST")
-    req.add_header("Authorization", f"Bearer {os.environ['ATAI_API_KEY']}")
-    req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
-    try:
-        with urllib.request.urlopen(req) as resp:
-            return json.loads(resp.read())
-    except urllib.error.HTTPError as e:
-        sys.exit(f"upload of {path} failed ({e.code}): {e.read().decode(errors='replace')}")
+    """Upload a file as `rename` (default its own name). The client uploads under the path's
+    own name, so another name goes through a link; the same name again replaces the file."""
+    def send(p):
+        return call(client().files.local.upload, p, idempotent=True)
+    if rename in (None, os.path.basename(path)):
+        return send(path)
+    with tempfile.TemporaryDirectory() as d:
+        link = os.path.join(d, rename)
+        os.symlink(os.path.abspath(path), link)
+        return send(link)
 
 
 def poll_session(session_id: str, timeout_s: int, interval_s: int = 20) -> str:
@@ -231,9 +225,9 @@ def poll_session(session_id: str, timeout_s: int, interval_s: int = 20) -> str:
     status = "pending"
     while status not in TERMINAL and time.time() < deadline:
         time.sleep(interval_s)
-        ses = request("GET", sessions_url(session_id))
+        ses = call(client().agents.sessions.get, session_id)
         status = ses["status"]
-        events = request("GET", f"{sessions_url(session_id)}/events").get("data", [])
+        events = call(client().agents.sessions.get_events, session_id).get("data", [])
         for ev in reversed(events):                    # newest first
             marker = f"{ev.get('created_at')}{ev.get('message')}"
             if marker not in seen:
@@ -297,7 +291,7 @@ def _first_result(session_id: str) -> tuple[list, dict, str | None]:
     The `ref` is a presigned URL that expires (~20 min), so every retry has to ask
     /results again rather than reuse the previous one.
     """
-    results = request("GET", f"{sessions_url(session_id)}/results")
+    results = call(client().agents.sessions.get_results, session_id)
     items = results.get("data", results if isinstance(results, list) else [])
     if not items:
         return [], {}, None
@@ -312,13 +306,13 @@ def _download(ref: str) -> bytes | None:
     again instead of dying mid-wait."""
     try:
         if ref.startswith("http"):
-            with urllib.request.urlopen(ref, timeout=120) as resp:
-                return resp.read()
+            resp = requests.get(ref, timeout=120)
+            resp.raise_for_status()
+            return resp.content
         # A session's ref is a root path, `/api/files/<id>/content`, not one under api_base().
         base = api_base().removesuffix("/api") if ref.startswith("/api/") else api_base()
         return request("GET", f"{base}{ref}", raw=True)
-    except (urllib.error.URLError, TimeoutError, ConnectionError,
-            http.client.HTTPException) as e:          # incl. IncompleteRead mid-download
+    except requests.RequestException as e:            # incl. a body cut off mid-download
         print(f"  download failed ({e}); retrying")
         return None
 

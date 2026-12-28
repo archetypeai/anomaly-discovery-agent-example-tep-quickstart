@@ -961,7 +961,7 @@ differs in your data or setup, and the expected outputs above show at which stag
 | `prep/run_preflight.py`, `prep/preflight_tep.py`, `prep/preflight_static.py` | Stages 1a and 1c |
 | `prep/prepare_tep.py`, `prep/prepare_full_eval.py` | Stage 1b: library, validation and test files; the delivery files |
 | `prep/build_roles.py`, `prep/preflight_roles.py` | Stages 2 and 3 |
-| `ad_api.py`, `fit/atai.py` | stdlib platform helpers: the project, packages, deployments and sessions, uploads, polling, resume state |
+| `ad_api.py`, `fit/atai.py` | platform helpers, on the official python client: the project, packages, deployments and sessions, uploads, polling, resume state |
 | `fit/optimize.py` | Stage 4 |
 | `fit/calibrate.py` | Stage 5: promote, and score `val_normal` |
 | `fit/operating_point.py` | Stage 6: the threshold for a false-alarm budget, pinned in the agent |
