@@ -1,5 +1,7 @@
 # Anomaly Discovery on the Tennessee Eastman Process: quickstart
 
+> **New to Newton?** [Request a free 14-day trial](https://www.archetypeai.io/try-newton?utm_source=github&utm_campaign=free-trial&utm_content=anomaly-discovery-agent-example-tep-quickstart&utm_medium=readme) to get an API key. No credit card needed.
+
 ## TL;DR
 
 - **What:** an agent that watches a chemical plant's 33 process variables,
