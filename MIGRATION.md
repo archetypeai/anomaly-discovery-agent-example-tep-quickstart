@@ -142,20 +142,19 @@ Statuses: package `building → ready | failed`; deployment `deploying → ready
 
 5. **Turning embeddings on needs its own blueprint.** With `output_embeddings` on,
    one delivery file's batch output was 327 MB, so the main blueprint keeps it
-   off. `fit/app_blueprint.py` runs a 1-trial optimization pinning the winner's
-   values plus `output_embeddings: true` and promotes it, for the app and
-   `fit/library_embeddings.py`. Its trial scores the same as the winner (validation
-   macro-F1 0.8547). It is tied to the promoted blueprint it copied, so rerun it
-   after every new promotion. Turning one output on now costs an optimization and
+   off. `fit/app_blueprint.py` creates a second blueprint from the winner's promoted
+   document with `output_embeddings: true` (`POST /blueprints`): the same `aar_…`
+   detector, nothing refitted. Stage 6 pins its threshold the same way. The free trial
+   can't create blueprints (403), so there both run a 1-trial optimization pinning the
+   winner's values plus the change, and promote it. The blueprint is tied to the promoted blueprint it copied, so rerun it
+   after every new promotion. Turning one output on now costs
    a second blueprint, where a bundle took one value; if the platform adds
    output-only overrides on deployments or sessions, this step goes away.
 
-6. **No admin-only calls.** Two calls that would need the org-admin role are avoided:
-   - `POST /blueprints` (registering an edited copy of a promoted blueprint, which
-     would have kept its `aar_…` detector without a refit) takes the admin role;
-   - `blueprint_key` on `POST /optimizations/{id}/trials/{id}/promote` takes it too.
-     Without it the key defaults to `<base key>-<trial id>`, so with the copy named
-     `ad-tep-qs` the promoted blueprint is still `ad-tep-qs-otr_…`.
+6. **No admin-only calls.** `POST /blueprints` takes a developer or admin key.
+   `blueprint_key` on `POST /optimizations/{id}/trials/{id}/promote` can take the admin
+   role, so it's avoided: without it the key defaults to `<base key>-<trial id>`, so
+   with the copy named `ad-tep-qs` the promoted blueprint is still `ad-tep-qs-otr_…`.
 
 7. **A session's result `ref` is a root path.** `/sessions/{id}/results` returns
    `ref: "/api/files/<fil_…>/content"`, which already includes `/api`; appending it
