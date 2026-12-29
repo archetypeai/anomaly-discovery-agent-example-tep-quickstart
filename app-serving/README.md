@@ -77,23 +77,21 @@ runs a blueprint exactly as promoted and can't turn an output on, so the app get
 a blueprint of its own, in the same project:
 
 ```sh
-python3 fit/app_blueprint.py          # once, from the repo root: a 1-trial optimization (~5 min) and promote
+python3 fit/app_blueprint.py          # once, from the repo root: seconds; ~5 min on the free trial
 ```
 
-- **The same configuration as Stage 6's winner.** It runs a second optimization
-  on the same library and validation files, with every winning value pinned
-  (window, step, k, metric, PCA, threshold, features) plus
-  `output_embeddings: true`, and one trial; then it promotes that trial.
-- **Promoted, not copied.** The blueprint comes from an optimization trial like
-  Stage 6's, so the platform records where it came from.
-- **A refitted detector.** The trial fits its own detector on the same library;
-  its validation scores are printed next to Stage 6's. It serves the app and
-  `fit/library_embeddings.py`, nothing else.
-- **No admin-only call.** Registering an edited copy of Stage 6's blueprint would
-  reuse its detector, but registering a blueprint takes the org-admin role;
-  promoting a trial doesn't. Copying it with `output_embeddings: true` as an
-  override is refused: a blueprint with a fitted detector takes no value
-  override unless the detector is dropped. Without it, the bridge serves
+- **Stage 6's detector and values.** It creates a new blueprint from Stage 6's
+  document (`POST /api/agents/blueprints`) with only `output_embeddings` changed:
+  nothing is refitted. It serves the app and `fit/library_embeddings.py`, nothing else.
+- **Created, not copied.** Copying with `output_embeddings: true` as an override is
+  refused: a blueprint with a fitted detector takes no value override unless the
+  detector is dropped.
+- **A developer or admin key; a refit on the free trial.** The free trial can't create
+  blueprints (403), so there a 1-trial optimization pins every winning value plus
+  `output_embeddings: true` on the same library and validation files, and is promoted:
+  its own detector of the same configuration, its validation scores printed next to
+  Stage 6's.
+- **Without this blueprint,** the bridge serves
   Stage 6's blueprint, which has no embeddings, and says so: the app works, but
   the embedding view gets no live trail.
 

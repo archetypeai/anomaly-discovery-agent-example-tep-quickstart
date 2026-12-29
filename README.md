@@ -214,11 +214,13 @@ the same scores, threshold and results at every stage:
 |---|---|---|
 | 4 Optimize | 5½ min | 6½ min |
 | 5 promote, score `val_normal` | 1 min | 2½ min |
-| 6 refit and check | 5 min | 7½ min |
+| 6 threshold blueprint and check | 5 min (refit) | 2½ min (created in a second)* |
 | 7 test | 2½ min (6 evals, 3 at a time) | 3½ min (1 eval) |
 | 8 deliver | 3 min (3 files, then 1) | 3 min |
 | 10 serve: median query | 824 ms | 234 ms |
-| 11 app blueprint; library view | 4 min; 10 min | 5 min; 13 min |
+| 11 app blueprint; library view | 4 min (refit); 10 min | a second (created)*; 13 min |
+
+\* Production, 2026-12-28, not counting the wait for compute (7 min for Stage 6's check that day).
 
 Stage 7's macro-F1 reads 0.7401 there against 0.7390, from the 15 windows the cuts
 leave out.
@@ -427,11 +429,12 @@ windows is more than one a day, yet three in a row rarely happens on normal data
    (`your threshold 1.2 would have rung 2 false alarm(s) in 19.2 days, 0.73 a week`),
    and Stage 9 reports the delivery's false alarms with no budget to check them against.
 2. **Pin it in the agent.** `predicted_label` comes from the blueprint's threshold, and
-   a package carries no values. A promoted blueprint's threshold can't be changed on
-   its own either: copying it with `overrides.values.threshold` is refused, because
-   the fitted detector is only consistent with the values it was fitted under. So a
-   1-trial optimization pins every value of Stage 5's trial with the chosen
-   threshold, on the same files, and its trial is promoted.
+   a package carries no values. Copying the promoted blueprint with
+   `overrides.values.threshold` is refused, but the fit doesn't read the threshold, so
+   Stage 6 creates a new blueprint from Stage 5's promoted document with only that value
+   changed (`POST /api/agents/blueprints`): the same fitted detector, in seconds. The free
+   trial can't create blueprints (403): there a 1-trial optimization pins every value of
+   Stage 5's trial with the chosen threshold, on the same files, and its trial is promoted.
 3. **Check** the new blueprint on `val_normal` against Stage 5's output: the same
    scores, and every label `anomaly` exactly when the score is over the threshold.
 
@@ -450,10 +453,9 @@ val_normal: 1,150 windows over 19.2 days; an alarm is 3 windows in a row over th
 budget -> threshold: 1 false alarm(s) a week over val_normal's 2.7 weeks = 2.7, so at most 2 alarm(s);
   the lowest threshold at which val_normal rings no more than 2 is 1.189 (it rings 2);
   pinned as the blueprint's values.threshold = 1.189
-otr_…: validation macro_f1 0.8565, recall 0.7915, precision 0.9796
-promoted otr_… -> ad-tep-qs-otr_… (blp_…)
+created ad-tep-qs-otr_…-t1p189 (blp_…): ad-tep-qs-otr_…'s detector, threshold 1.189
 
-operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_… (blp_…)
+operating point: threshold 1.189, 3 windows in a row; blueprint ad-tep-qs-otr_…-t1p189 (blp_…)
   in the blueprint: threshold 1.189 (values.threshold): every window scored over it is labelled anomaly, in batch and in serving
   not in the blueprint, not an AD agent setting: 3 windows in a row, counted where the labels are read (Stage 9 and fit/serve.py read it from operating_point_state.json; the app's SUSTAIN is 3)
 check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 windows labelled anomaly; 0 labels disagree with score > threshold
@@ -476,9 +478,9 @@ check on tep_val_normal.csv: 1,150 windows; scores identical to Stage 5's; 31 wi
   alone couldn't give it. Above 1.189 the count hardly falls (2 up to 1.219); below it,
   it climbs fast (7 at 1.168). `--false-alarms-per-day 0.1` allows 1 and picks 1.243.
   Stage 9 checks the budget on the delivery in the unit it was set in.
-- **The refit changes only the labels:** its scores are identical to Stage 5's. The
-  threshold isn't used to fit the detector, only to label its scores, but the
-  platform ties a fitted model to every value it was fitted under.
+- **Only the labels change:** the scores are identical to Stage 5's, from the same
+  detector. The threshold isn't used to fit it, only to label its scores. A free-trial
+  refit gives the same scores too.
 - **What ends up in the agent:**
 
   | flag | becomes | where it lives |
@@ -764,7 +766,7 @@ window; a summary).
 ### Stage 11 (optional): watch it live, served from the platform
 
 ```sh
-python3 fit/app_blueprint.py          # after each Stage 6: its configuration with embeddings on (~5 min)
+python3 fit/app_blueprint.py          # after each Stage 6: its configuration with embeddings on (seconds)
 python3 fit/library_embeddings.py     # optional: the embedding view, already committed (~10–15 min)
 cd app-serving && npm install
 npm run dev                           # broker + serving bridge + replayer + web
@@ -796,13 +798,13 @@ gives it back on `npm run stop`.
   delivery file would grow to hundreds of MB: one delivery file's output was 327
   MB). A bundle could switch it on for one run; a package has no values, so an
   output is on or off in the blueprint itself, from the moment it is promoted.
-  Registering an edited copy of Stage 6's blueprint takes the admin role, and
-  copying it with `output_embeddings: true` as an override is refused (a blueprint
-  with a fitted detector takes no value override), so
-  `fit/app_blueprint.py` gets there without one: a 1-trial optimization in the
-  same project with every winning value pinned plus `output_embeddings: true`,
-  promoted like Stage 6's. The trial refits the detector on the same library; its
-  validation score is printed next to the winner's (0.8547 for both). See
+  Copying Stage 6's blueprint with `output_embeddings: true` as an override is refused
+  (a blueprint with a fitted detector takes no value override), so
+  `fit/app_blueprint.py` creates one from its document with that value changed: the same
+  detector, in seconds. On the free trial, which can't create blueprints, it runs a
+  1-trial optimization with every winning value pinned plus `output_embeddings: true`
+  and promotes it: a refit on the same library (~5 min, validation macro-F1 0.8547 for
+  both). See
   [app-serving/README.md](app-serving/README.md#the-apps-blueprint-the-winning-configuration-with-embeddings-on).
 - **It belongs to one Stage 6 blueprint.** `fit/app_blueprint.py` records which
   promoted blueprint it copied (`source` in `fit/out/app_blueprint_state.json`),
@@ -920,7 +922,7 @@ curl -s "${ATAI_API_ENDPOINT%/api}/api/agents/deployments?status=ready&limit=100
 The numbers above are our run on production through Agent Lifecycle 2.0
 (project, packages, deployments, sessions) at step 8, on 2026-12-02, with a
 member (developer) key: no step makes an admin-only call
-(registering a blueprint, or choosing a promoted blueprint's key). `fit/out/` and
+(choosing a promoted blueprint's key). `fit/out/` and
 `eval_out/` hold that run's ids and outputs. The library view in
 `app-serving/static/` was recomputed for this configuration and threshold (1.189) on
 the free trial the same day; production gave the same 2,280 scores (0.949–1.108,
@@ -937,7 +939,7 @@ labels.
 | 1–3 | delivery rows; runs in a role; role checks | 80,640; 218; 180,835 passed |
 | 4 | validation macro-F1, k 5 / k 10 | 0.8547 / 0.8540 |
 | 5 | `val_normal` windows over Stage 4's 1.215 | 1.48% |
-| 6 | threshold for at most 1 false alarm a week (3 windows in a row); refit's scores | 1.189; identical |
+| 6 | threshold for at most 1 false alarm a week (3 windows in a row); its scores against Stage 5's | 1.189; identical |
 | 7 | test macro-F1 | 0.7390 |
 | 8 | delivery outputs | 4 files, full coverage, step 8 |
 | 9 | detection / AUROC; runs detected | 79.8% / 0.903; 71 of 80 (all 68 detectable) |

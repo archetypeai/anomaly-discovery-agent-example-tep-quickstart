@@ -35,7 +35,7 @@
  *   waiting, running, replacing, stopped. An MQTT will clears a stale
  *   "running" if this process dies without saying so.
  * - A PACKAGE CARRIES NO VALUES, so the agent runs a blueprint exactly as promoted. Stage 6's blueprint has
- *   `output_embeddings: false`; fit/app_blueprint.py promotes the same
+ *   `output_embeddings: false`; fit/app_blueprint.py creates the same
  *   configuration with embeddings on, and the bridge serves that one when it
  *   exists, so the page's embedding view gets its live trail. Without it the
  *   bridge serves Stage 6's blueprint and the trail stays empty.

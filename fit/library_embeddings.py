@@ -11,7 +11,7 @@ The promoted detector was fitted on the library's 40 fault-free runs at the
 trial's window 48 and step 8, but it is a registry artifact (`aar_…`) with no
 download route, so its reference windows can't be read back. They can be
 recomputed: a package of fit/app_blueprint.py's blueprint (the winning
-configuration, refitted with `output_embeddings: true`, since a package can't
+detector and values with `output_embeddings: true`, since a package can't
 turn embeddings on) runs each library file through the same encoder, on the
 same windows, and returns each
 window's 33 x 768 Omega embedding with its score (2,280 windows in all).

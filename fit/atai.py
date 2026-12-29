@@ -46,7 +46,7 @@ def base_blueprint() -> dict:
     blueprint's project, and so do the blueprints it promotes, their packages,
     deployments and sessions. A deployment needs one, and the canonical `ad`
     is outside any, so the optimizations search this copy instead. Copying
-    needs no admin role, unlike registering a blueprint.
+    needs no admin role.
 
     Writes fit/out/project_state.json; returns {project, id, key}.
     """
@@ -204,6 +204,36 @@ def best_run(opt_state: dict) -> str:
     if not best:
         raise SystemExit("no completed optimization with a scored trial: run fit/optimize.py")
     return best[0]
+
+
+def derive(source: dict, values: dict, key: str, name: str, description: str) -> dict | None:
+    """A blueprint that is `source`'s promoted document with `values` changed, created in the
+    project: the same fitted detector (models.detection_head), nothing refitted. Only for
+    values the fit doesn't read (threshold, output_embeddings). It takes a developer or admin
+    key. None where creating is refused (403, as on the free trial), so the caller refits instead. A blueprint already made under `key` is reused."""
+    project = load_state(state_path("project"))["project"]
+    doc = request("GET", f"{agents_base()}/blueprints/{source['id']}")["document"]
+    doc = {k: v for k, v in doc.items() if k != "blueprint_id"}
+    doc.update(values={**doc["values"], **values}, name=name, description=description)
+    found = [bp for bp in request("GET", f"{agents_base()}/blueprints?project_id={project}&key={key}")["data"]
+             if bp["blueprint_key"] == key]
+    if found:
+        bp = request("GET", f"{agents_base()}/blueprints/{found[0]['id']}")      # a list carries no documents
+        if any(bp["document"][k] != doc[k] for k in ("models", "values")):
+            sys.exit(f"{key} ({bp['id']}) has other values or runs another detector than {source['key']}: delete it or pick another")
+        log(f"reusing {key} ({bp['id']})")
+    else:
+        try:
+            bp = request("POST", f"{agents_base()}/blueprints",
+                         body={"blueprint_key": key, "project_id": project, "document": doc})
+        except SystemExit as e:
+            if "(403)" not in str(e):
+                raise
+            log(f"creating a blueprint is refused here, refitting instead: {str(e)[:200]}")
+            return None
+        log(f"created {key} ({bp['id']}): {source['key']}'s detector, "
+            + ", ".join(f"{k} {v}" for k, v in values.items()))
+    return {"id": bp["id"], "key": bp["blueprint_key"], "values": {**source["values"], **values}}
 
 
 def promote(opt_id: str, trial_id: str | None, key: str | None = None) -> dict:
